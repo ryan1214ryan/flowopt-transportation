@@ -1,0 +1,32 @@
+FlowOpt v3: Windows 啟動與故障排除
+====================================
+
+1. 請將 ZIP 完整解壓縮到新資料夾，例如：C:\FlowOpt_v3
+2. 舊版如果還在執行，先到 PowerShell 視窗按 Ctrl+C 關閉它。
+3. 雙擊 start_windows.bat。
+4. 看到「Server URL: http://127.0.0.1:5000」後在瀏覽器開啟該網址。
+
+如果雙擊沒有反應：
+- 雙擊 start_debug_console.cmd，它會保留視窗，顯示啟動失敗原因。
+- 或在專案資料夾的 PowerShell 執行：cmd /k start_windows.bat
+- 尋找同一資料夾自動產生的 flowopt_startup.log，裡面包含 Python、套件與啟動錯誤。
+- 如果完全沒有產生 flowopt_startup.log，代表腳本可能根本沒有啟動，
+  請檢查 ZIP 是否已完整解壓縮、Windows 安全提示、檔案是否遭封鎖，
+  以及 .bat 的預設開啟關聯。
+
+常見狀況：
+- ERROR: Python command was not found：請安裝 Python 3.10 以上，安裝時加入 PATH。
+- ERROR: Dependency installation failed：需要網路才能第一次安裝 Flask、SciPy、NumPy；
+  開啟 flowopt_startup.log 查看詳細原因。
+- ERROR: Port 5000 is already in use：可能已啟動舊版；先關閉舊版。
+- .venv 內 Python 失效：在確認這是本專案建立的虛擬環境後，可刪除 .venv 再重試。
+
+Windows 的檔案安全警告可能來自下載 ZIP 的來源標記，或系統安全性設定。
+請先用記事本檢查 BAT 內容；確認檔案來源可信後，可在 ZIP 右鍵 > 內容
+檢查是否有「解除封鎖」。無需關閉 Windows Defender 或 SmartScreen。
+
+如果之前 PowerShell 可以正常啟動，仍可使用：
+    .\.venv\Scripts\python.exe app.py
+
+新版包含：圖上編輯、逐項敏感度分析、建議改善方案、情境預覽及確認套用。
+注意：分析是改變輸入條件後完整重新求解，不是 LP 影子價格的有效範圍。
