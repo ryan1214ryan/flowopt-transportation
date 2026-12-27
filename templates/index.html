@@ -7,9 +7,6 @@
     <link rel="stylesheet" href="/static/styles.css" />
     <link rel="stylesheet" href="/static/chat.css" />
     <script type="application/json" id="initial-data">{{ {"samples":samples, "examples":examples}|tojson }}</script>
-    <script defer src="/static/app.js"></script>
-    <script defer src="/static/plans.js"></script>
-    <script defer src="/static/chat.js"></script>
   </head>
   <body class="chat-mode">
     <aside class="rail">
@@ -55,6 +52,9 @@
           <button data-graph>運輸圖表 ↗</button>
         </div>
       </header>
+      <div id="load-error" class="notice" role="alert" hidden>
+        網頁程式載入失敗，請檢查網路後<a href="/">重新載入</a>。
+      </div>
       <div id="storage-alert" role="alert" hidden></div>
       <div id="transcript">
         <div id="welcome">
@@ -159,5 +159,7 @@
       </section>
     </main>
     <button id="drawer-shade" aria-label="關閉對話紀錄" hidden></button>
+    <script defer src="{{ url_for('frontend', v=frontend_version) }}"
+      onerror="document.getElementById('load-error').hidden = false"></script>
   </body>
 </html>

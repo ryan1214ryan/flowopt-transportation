@@ -1,6 +1,9 @@
 """FlowOpt Flask application, usable locally or via a production WSGI server."""
 
-from flask import Flask, jsonify, render_template, request
+from hashlib import sha256
+from pathlib import Path
+
+from flask import Flask, Response, jsonify, make_response, render_template, request
 from assistant_service import AIError, SAMPLES, configured, respond
 from examples import get_examples
 from solver import ModelError, generate_model, solve_problem
@@ -11,6 +14,26 @@ app.json.ensure_ascii = False
 app.config["MAX_CONTENT_LENGTH"] = 128 * 1024
 
 
+# The graph, comparison controls and chat share one lexical scope. Ship them
+# atomically so a missing or stale plans.js cannot leave the graph half loaded.
+def build_frontend():
+    root = Path(app.static_folder)
+    parts = [(root / name).read_bytes() for name in ("app.js", "plans.js", "chat.js")]
+    return b"(() => {\n" + b"\n;\n".join(parts) + b"\n})();\n"
+
+
+FRONTEND = build_frontend()
+FRONTEND_VERSION = sha256(FRONTEND).hexdigest()[:16]
+
+
+@app.get("/flowopt.js")
+def frontend():
+    response = Response(FRONTEND, mimetype="text/javascript")
+    response.set_etag(FRONTEND_VERSION)
+    response.cache_control.no_cache = True
+    return response.make_conditional(request)
+
+
 @app.get("/health")
 def health():
     """Lightweight readiness endpoint for Render health checks."""
@@ -19,9 +42,17 @@ def health():
 
 @app.route("/")
 def index():
-    return render_template(
-        "index.html", ai_ready=configured(), samples=SAMPLES, examples=get_examples()
+    response = make_response(
+        render_template(
+            "index.html",
+            ai_ready=configured(),
+            samples=SAMPLES,
+            examples=get_examples(),
+            frontend_version=FRONTEND_VERSION,
+        )
     )
+    response.cache_control.no_cache = True
+    return response
 
 
 @app.post("/api/assistant")

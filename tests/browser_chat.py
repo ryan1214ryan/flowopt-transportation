@@ -72,7 +72,10 @@ def run():
             def has(selector, txt):
                 expect(page.locator(selector)).to_contain_text(txt)
 
+            # Reproduce the failure where a separate plans.js request never arrived.
+            page.route("**/static/plans.js*", lambda route: route.abort())
             page.goto(f"http://127.0.0.1:{server.server_port}")
+            expect(page.locator("#load-error")).to_be_hidden()
             assert not page.is_visible("#graph-screen")
             page.fill("#prompt", "甲倉供應 10，商店需要 10")
             click("#send")
@@ -117,6 +120,23 @@ def run():
             has("#messages", "總運費 30")
             click("#chat-screen header [data-graph]")
             has(".kpi.primary", "30")
+            expect(page.locator(".network-graph")).to_be_visible()
+            expect(page.locator("#graph-live-alert")).to_be_hidden()
+            click("#compare-btn")
+            expect(page.locator("#compare table").first).to_be_visible()
+            click("#compare [data-use=goal]")
+            expect(page.locator("#strategy")).to_have_value("goal")
+            click("#compute")
+            expect(page.locator("#graph-live-status")).to_have_text("已求得最佳解")
+            expect(page.locator(".network-graph")).to_be_visible()
+            page.route("**/flowopt.js*", lambda route: route.abort(), times=1)
+            page.reload()
+            expect(page.locator("#load-error")).to_be_visible()
+            click("#load-error a")
+            has("#messages", "總運費 30")
+            click("#chat-screen header [data-graph]")
+            expect(page.locator("#strategy")).to_have_value("goal")
+            expect(page.locator(".network-graph")).to_be_visible()
             assert not errors, errors
             assert [c[0] for c in calls] == [
                 "chat",
