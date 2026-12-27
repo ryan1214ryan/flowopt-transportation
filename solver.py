@@ -9,6 +9,8 @@ import numpy as np
 from scipy.optimize import linprog
 
 PRIORITIES = ("high", "medium", "low")
+STRATEGIES = ("cost", "priority", "goal")
+WEIGHTS = {"high": 3, "medium": 2, "low": 1}
 LIMITS = {"supplies": 12, "hubs": 8, "demands": 12}
 
 
@@ -21,7 +23,10 @@ def real(value: Any, label: str, *, optional: bool = False) -> float | None:
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ModelError(f"{label}必須是數字，不能留空。")
-    value = float(value)
+    try:
+        value = float(value)
+    except OverflowError:
+        raise ModelError(f"{label}數值過大。")
     if not math.isfinite(value) or value < 0:
         raise ModelError(f"{label}必須是大於或等於 0 的有限數字。")
     return value
@@ -45,7 +50,7 @@ def validate_payload(payload: Any) -> dict[str, Any]:
     if mode not in ("transport", "transshipment"):
         raise ModelError("請先選擇一般運輸或轉運問題。")
     strategy = payload.get("strategy", "priority")
-    if strategy not in ("priority", "cost"):
+    if strategy not in STRATEGIES:
         raise ModelError("求解策略不正確。")
     supply_policy = payload.get("supply_policy", "up_to")
     if supply_policy not in ("up_to", "all"):
@@ -93,7 +98,10 @@ def validate_payload(payload: Any) -> dict[str, Any]:
     else:
         costs["source_hub"] = validate_matrix(raw_costs.get("source_hub"), len(supplies), len(hubs), "供應點至轉運點成本")
         costs["hub_demand"] = validate_matrix(raw_costs.get("hub_demand"), len(hubs), len(demands), "轉運點至需求點成本")
-    return {"budget": real(payload.get("budget"), "運費預算", optional=True), "mode": mode, "strategy": strategy, "supply_policy": supply_policy,
+    target = real(payload.get("target_rate", 85), "各點目標滿足率")
+    if target > 100:
+        raise ModelError("各點目標滿足率必須介於 0% 和 100%。")
+    return {"target_rate": target, "budget": real(payload.get("budget"), "運費預算", optional=True), "mode": mode, "strategy": strategy, "supply_policy": supply_policy,
             "supplies": supplies, "hubs": hubs, "demands": demands, "costs": costs}
 
 
@@ -117,8 +125,15 @@ class LPModel:
         self.costs = []
         self._create_arcs()
         self.n_arc = len(self.arcs)
-        self.n = self.n_arc + len(self.d)
-        self.obj_cost = np.array(self.costs + [0.0] * len(self.d), dtype=float)
+        self.start_dev = self.n_arc + len(self.d)
+        self.goal = problem["strategy"] == "goal"
+        self.targets = [d["demand"] * problem["target_rate"] / 100 for d in self.d]
+        self.n = self.start_dev + (len(self.d) if self.goal else 0)
+        self.obj_cost = np.zeros(self.n)
+        self.obj_cost[:self.n_arc] = self.costs
+        self.bounds = [(0, None)] * self.n_arc + [(0, d["demand"]) for d in self.d]
+        if self.goal:
+            self.bounds += [(0, t) for t in self.targets]
         self.ub_rows: list[np.ndarray] = []
         self.ub_rhs: list[float] = []
         self.eq_rows: list[np.ndarray] = []
@@ -178,6 +193,14 @@ class LPModel:
             row[self.n_arc + k] = 1
             self.eq_rows.append(row);self.eq_rhs.append(demand["demand"])
 
+            if self.goal:
+                # delivered + deviation >= target; shortage = demand - delivered.
+                lower = self._new_row()
+                lower[self.n_arc + k] = 1
+                lower[self.start_dev + k] = -1
+                self.ub_rows.append(lower)
+                self.ub_rhs.append(demand["demand"] - self.targets[k])
+
     def _solve_lp(self, objective: np.ndarray, additional_eq: list[tuple[np.ndarray, float]]):
         aeq = self.eq_rows + [x[0] for x in additional_eq]
         beq = self.eq_rhs + [x[1] for x in additional_eq]
@@ -186,7 +209,7 @@ class LPModel:
                          b_ub=np.array(self.ub_rhs) if self.ub_rhs else None,
                          A_eq=np.array(aeq) if aeq else None,
                          b_eq=np.array(beq) if beq else None,
-                         bounds=[(0, None)] * self.n_arc + [(0, d["demand"]) for d in self.d],
+                         bounds=self.bounds,
                          method="highs")
         if result.status == 2:
             raise ModelError("找不到符合所有限制式的可行解。請確認路線、供應必須全部運出、轉運容量等設定。")
@@ -205,6 +228,11 @@ class LPModel:
             cheapest = self._solve_lp(self.obj_cost, fixed)
             self.ub_rows.append(self.obj_cost)
             self.ub_rhs.append(max(budget, cheapest.fun))
+        if self.goal:
+            objective = self._new_row()
+            objective[self.start_dev:] = [WEIGHTS[d["priority"]] for d in self.d]
+            optimum = self._solve_lp(objective, fixed)
+            fixed.append((objective, max(0.0, float(optimum.fun))))
         if self.p["strategy"] == "priority":
             groups = [(label, [i for i, demand in enumerate(self.d) if demand["priority"] == label])
                       for label in PRIORITIES]
@@ -251,7 +279,10 @@ class LPModel:
         demand_results = []
         for k, demand in enumerate(self.d):
             missing = max(0.0, demand["demand"] - fulfilled[k])
-            demand_results.append({**demand, "delivered": clean(fulfilled[k]),
+            demand_results.append({**demand, "target": clean(self.targets[k]),
+                                   "weight": WEIGHTS[demand["priority"]],
+                                   "deviation": clean(max(0, self.targets[k]-fulfilled[k])),
+                                   "delivered": clean(fulfilled[k]),
                                    "shortage": clean(missing),
                                    "rate": clean(100 * fulfilled[k] / demand["demand"]) if demand["demand"] else 100})
         priorities = []
@@ -264,6 +295,10 @@ class LPModel:
         total_demand = sum(d["demand"] for d in self.d)
         total_delivery = sum(r["delivered"] for r in demand_results)
         return {
+            "strategy": self.p["strategy"],
+            "target_rate": self.p["target_rate"],
+            "weighted_deviation": clean(sum(WEIGHTS[d["priority"]] * max(0, self.targets[i]-fulfilled[i])
+                                            for i, d in enumerate(self.d))),
             "budget_over": None if budget is None else clean(max(0, cost-budget)),
             "status": "optimal", "objective": clean(cost), "total_supply": clean(sum(s["supply"] for s in self.s)),
             "total_demand": clean(total_demand), "total_delivered": clean(total_delivery),
@@ -321,6 +356,14 @@ class LPModel:
         steps = (["優先最小化高 → 中 → 低需求群組的缺口", "固定各群組最佳缺口後，最小化總運輸成本"]
                  if self.p["strategy"] == "priority" else
                  ["先最小化全部需求的總缺口（最大化總配送量）", "固定最低總缺口後，最小化總運輸成本"])
+        if self.goal:
+            terms = []
+            for k, d in enumerate(self.d):
+                terms.append(f"{WEIGHTS[d['priority']]}·g{k+1}")
+                constraints.append({"group": "各點配送目標", "label": d["name"],
+                                    "formula": f"{fmt(d['demand'])} − u{k+1} + g{k+1} ≥ {fmt(self.targets[k])}，g{k+1} ≥ 0"})
+            steps = ["最小化加權未達量 G = " + " + ".join(terms),
+                     "固定 G，再最小化總缺口", "固定前兩項，再最小化總運費"]
         if self.p.get("budget") is not None:
             steps.insert(0, "先最小化超支 d⁺ 並固定其最佳值")
             constraints.append({"group": "預算目標", "label": "運費",
@@ -329,7 +372,8 @@ class LPModel:
                 "variable_descriptions": [
                     "xᵢⱼ：供應點 i 到需求點 j 的運送量" if not self.h else "xᵢⱼ：供應點 i 到轉運點 j 的運送量",
                     *(["yⱼₖ：轉運點 j 到需求點 k 的運送量"] if self.h else []),
-                    "uₖ：需求點 k 的未滿足數量（缺口）"],
+                    "uₖ：需求點 k 的未滿足數量（缺口）",
+                    *(["gₖ：需求點 k 距指定滿足率還差的數量，只計不足。"] if self.goal else [])],
                 "steps": steps, "number_of_variables": self.n,
                 "number_of_constraints": len(self.ub_rows) + len(self.eq_rows)}
 
@@ -355,4 +399,14 @@ def solve_problem(payload: Any) -> dict[str, Any]:
     model = LPModel(validate_payload(payload))
     result = model.solve()
     result["model"] = model.describe()
+    if payload.get("compare") is True:
+        # Keep one network. Compare policies with identical capacities, routes and budget.
+        plans = {}
+        for strategy in STRATEGIES:
+            candidate = result if strategy == model.p["strategy"] else LPModel(
+                {**model.p, "strategy": strategy}).solve()
+            plans[strategy] = {k: candidate[k] for k in (
+                "objective", "total_delivered", "total_shortage", "weighted_deviation",
+                "budget_over", "demands", "matrices", "strategy")}
+        result["plans"] = plans
     return result

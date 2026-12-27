@@ -3,11 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>FlowOpt · 管理數學實驗室</title>
+    <title>FlowOpt · 運輸最佳化</title>
     <link rel="stylesheet" href="/static/styles.css" />
     <script defer src="/static/app.js"></script>
-    <script defer src="/static/classroom.js"></script>
-    <script defer src="/static/vectors.js"></script>
+    <script defer src="/static/plans.js"></script>
   </head>
   <body>
     <aside class="rail">
@@ -22,39 +21,23 @@
           </g></svg
         >FlowOpt
       </div>
-      <nav aria-label="計算工具">
-        <small>最佳化</small>
-        <button data-page="transport" aria-current="page">
-          <svg viewBox="0 0 24 24">
-            <circle cx="5" cy="12" r="3" />
-            <circle cx="18" cy="5" r="3" />
-            <circle cx="18" cy="19" r="3" />
-            <path d="M8 11L15 6M8 13L15 18" /></svg
-          >運輸網路
-        </button>
-        <button data-page="goals">
-          <svg viewBox="0 0 24 24">
-            <circle cx="12" cy="12" r="9" />
-            <circle cx="12" cy="12" r="5" />
-            <circle cx="12" cy="12" r="1" /></svg
-          >目標規劃
-        </button>
-        <small>線性代數</small>
-        <button data-page="matrix">
-          <svg viewBox="0 0 24 24"><path d="M6 3H3V21H6M18 3H21V21H18M8 8h1m6 0h1m-8 8h1m6 0h1" /></svg
-          >矩陣運算
-        </button>
-        <button data-page="vector">
-          <svg viewBox="0 0 24 24"><path d="M4 4V20H21M5 19L19 5M12 5H19V12" /></svg>向量與組合
-        </button>
+      <nav aria-label="運輸分析">
+        <small>本題</small>
+        <button data-jump="transport" aria-current="page">配送網路</button>
+        <button data-jump="compare">比較配送方案</button>
+        <button data-jump="shipments">運量與成本</button>
+        <button data-jump="analysis">敏感度分析</button>
+        <small>計算過程</small>
+        <button data-jump="model">限制式與步驟</button>
+        <button data-jump="balance">流量驗算</button>
       </nav>
       <div class="rail-bottom">
-        <button onclick="window.print()">列印 / 儲存 PDF</button><small>FlowOpt　·　v4.0</small>
+        <button onclick="window.print()">列印 / 儲存 PDF</button><small>FlowOpt　·　v4.1</small>
       </div>
     </aside>
     <main>
       <header>
-        <h1 id="title">運輸網路</h1>
+        <h1 id="title">運輸最佳化</h1>
         <div class="tools">
           <label class="switch"><input type="checkbox" id="auto" checked />自動計算</label
           ><button class="primary" id="compute">重新計算</button>
@@ -68,10 +51,23 @@
           <select id="example" aria-label="載入範例">
             <option value="">載入範例</option>
           </select>
+          <select id="strategy" aria-label="配送策略">
+            <option value="cost">總缺口優先</option>
+            <option value="priority">分級需求</option>
+            <option value="goal">各站達標</option>
+          </select>
+          <button id="compare-btn" data-jump="compare">比較方案</button>
           <button id="settings">調整條件</button><button id="costs">運費矩陣</button>
           <span id="graph-live-status" role="status">載入中…</span>
         </div>
         <div id="graph-live-alert" class="notice hidden" role="alert"></div>
+        <div id="goal-controls" hidden>
+          <label
+            >每站目標滿足率
+            <input type="number" min="0" max="100" step="any" id="target" value="85" /> %</label
+          >
+          <span>依高、中、低優先級分別以 3、2、1 倍計算未達量。</span>
+        </div>
         <div id="result-container"></div>
         <details id="setup">
           <summary>進階設定與節點資料</summary>
@@ -82,11 +78,6 @@
               ><button data-mode="transshipment">轉運模式</button>
             </fieldset>
             <fieldset>
-              <legend>求解策略</legend>
-              <button data-strategy="cost">總缺口優先</button
-              ><button data-strategy="priority">分級需求</button>
-            </fieldset>
-            <fieldset>
               <legend>供應量限制</legend>
               <button data-policy="up_to">可有剩餘</button><button data-policy="all">全部運出</button>
             </fieldset>
@@ -95,7 +86,9 @@
           <label
             >運費預算目標 <input type="number" id="budget" min="0" step="any" placeholder="空白代表不限制"
           /></label>
-          <p>填入後先最小化超支，再依策略降低缺口，最後降低成本。若必須全部運出，運費可能超過預算。</p>
+          <p>
+            三種方案共用此預算。填入後先最小化超支，再依所選策略分配，最後降低運費。若必須全部運出，運費可能超過預算。
+          </p>
           <div id="node-editors"></div>
         </details>
         <details id="prices">
@@ -104,9 +97,6 @@
           <div id="matrix-panels"></div>
         </details>
       </section>
-      <section id="goals" hidden></section>
-      <section id="matrix" hidden></section>
-      <section id="vector" hidden></section>
     </main>
   </body>
 </html>

@@ -563,85 +563,6 @@ th {
 .scenario-controls {
   align-items: end;
 }
-.goaltable td,
-.goaltable th {
-  padding: 5px;
-}
-.goaltable input,
-.goaltable select {
-  padding: 6px;
-  min-width: 65px;
-  width: 100%;
-}
-.goaltable td:first-child input {
-  min-width: 110px;
-}
-.goaltable td input[type="number"] {
-  width: 84px;
-}
-.goaltable td button {
-  padding: 3px 9px;
-}
-.grids {
-  gap: 26px;
-  align-items: center;
-}
-.grids > div,
-.math {
-  max-width: 100%;
-}
-.math {
-  display: table;
-  margin: 13px 0;
-  border-inline: 2px solid #8d6751;
-  padding: 0 6px;
-  background:
-    linear-gradient(currentColor, currentColor) left top/8px 2px no-repeat,
-    linear-gradient(currentColor, currentColor) right top/8px 2px no-repeat,
-    linear-gradient(currentColor, currentColor) left bottom/8px 2px no-repeat,
-    linear-gradient(currentColor, currentColor) right bottom/8px 2px no-repeat;
-  color: #8d6751;
-}
-.math td {
-  border: 0;
-  padding: 5px 11px;
-  color: var(--ink);
-  font-size: 17px;
-  white-space: nowrap;
-  overflow-wrap: normal;
-}
-.math input {
-  width: 75px;
-  text-align: center;
-}
-.vgrid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 310px;
-  align-items: center;
-  gap: 18px;
-}
-#plot {
-  background: #fffcf8;
-  touch-action: none;
-}
-#plot svg {
-  display: block;
-  width: 100%;
-  cursor: grab;
-}
-#plot circle {
-  cursor: move;
-}
-.vector-fields .tools {
-  margin-top: 12px;
-}
-.vector-fields input[type="number"] {
-  width: 61px;
-  padding: 5px;
-}
-.vector-fields .step {
-  padding: 13px;
-}
 @media (max-width: 1120px) {
   .graph-workspace:has(#graph-inspector:not([hidden])) {
     flex-direction: column;
@@ -650,14 +571,6 @@ th {
     border-left: none;
     border-top: 1px solid var(--edge);
     flex: auto;
-  }
-  .vgrid {
-    grid-template-columns: 1fr;
-  }
-  .vector-fields {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
   }
 }
 @media (max-width: 900px) {
@@ -683,6 +596,7 @@ th {
   }
   nav {
     display: flex;
+    flex-wrap: wrap;
     flex: 1;
     gap: 4px;
     justify-content: flex-end;
@@ -702,16 +616,8 @@ th {
   .brand {
     display: none;
   }
-  nav {
-    justify-content: space-between;
-  }
-  nav button {
-    flex: 1;
-    flex-direction: column;
-    white-space: nowrap;
-    gap: 5px;
-    font-size: 13px;
-    padding: 6px 3px;
+  .rail {
+    display: none;
   }
   main {
     padding: 15px 12px 42px;
@@ -765,12 +671,6 @@ th {
   }
   .network-graph {
     min-width: 610px;
-  }
-  .math td {
-    padding: 5px;
-  }
-  .math input {
-    width: 60px;
   }
   .paper,
   .equation,
@@ -845,5 +745,99 @@ th {
   .legend,
   .netbar {
     padding-block: 9px;
+  }
+}
+#goal-controls {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 0 0 14px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: #f6e7d8;
+  font-size: 14px;
+}
+#target,
+#compare-target {
+  width: 88px;
+}
+#compare-btn {
+  color: var(--warm);
+  background: #fff2e6;
+  border-color: #e7b497;
+}
+.summary-note {
+  font-size: 14px;
+  font-weight: normal;
+  color: var(--muted);
+}
+#compare .table-wrap,
+#balance .table-wrap {
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  margin: 14px 0;
+}
+#compare td,
+#balance td {
+  white-space: nowrap;
+}
+#compare th:first-child,
+#compare td:first-child,
+#balance th:first-child,
+#balance td:first-child {
+  position: sticky;
+  left: 0;
+  background: #faf6ef;
+}
+.active-plan {
+  color: var(--teal);
+}
+#mix {
+  width: min(245px, 60vw);
+  vertical-align: middle;
+}
+#blend,
+#incidence {
+  box-shadow: none;
+  background: #fdfaf4;
+  margin: 16px 0 0;
+}
+#compare h3 {
+  margin-top: 22px;
+}
+.analysis-mini-kpis,
+.advice-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+.advice-row {
+  padding: 12px 0;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  border-bottom: 1px solid var(--edge);
+}
+.advice-row button {
+  flex: none;
+}
+.advice-name {
+  font-weight: bold;
+}
+.analysis-tag,
+.analysis-positive {
+  color: var(--teal);
+}
+@media (max-width: 680px) {
+  .summary-note {
+    display: block;
+    margin-top: 4px;
+  }
+  .advice-row {
+    display: block;
+  }
+  #graph-live-status {
+    font-size: 12px;
   }
 }

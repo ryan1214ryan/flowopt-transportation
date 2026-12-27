@@ -3,7 +3,7 @@
 let examples = {};
 let selectedExample = "walsh";
 let data = null;
-let page = "transport";
+
 const auto = () => $("#auto").checked;
 let lastResult = null;
 let idCounter = 100;
@@ -90,12 +90,16 @@ function loadExample(key) {
 function renderSettings() {
   $("#budget").value = data.budget ?? "";
   $$("[data-mode]").forEach((b) => b.classList.toggle("selected", b.dataset.mode === data.mode));
-  $$("[data-strategy]").forEach((b) => b.classList.toggle("selected", b.dataset.strategy === data.strategy));
+  $("#strategy").value = data.strategy;
+  $("#target").value = data.target_rate ?? 85;
+  $("#goal-controls").hidden = data.strategy !== "goal";
   $$("[data-policy]").forEach((b) => b.classList.toggle("selected", b.dataset.policy === data.supply_policy));
   $("#strategy-tip").textContent =
-    data.strategy === "priority"
-      ? "分級需求：先依序降低高、中、低優先等級的缺口，最後在相同服務水準下最小化運輸成本。"
-      : "總缺口優先：先使總配送量最大，再最小化運費；各需求點的高、中、低等級不影響分配順序。";
+    data.strategy === "goal"
+      ? "各站達標會先降低各需求點的加權未達量，再降低總缺口，最後降低運費。"
+      : data.strategy === "priority"
+        ? "分級需求：先依序降低高、中、低優先等級的缺口，最後在相同服務水準下最小化運輸成本。"
+        : "總缺口優先：先使總配送量最大，再最小化運費；各需求點的高、中、低等級不影響分配順序。";
 }
 function renderNodeEditors() {
   const configs = [
@@ -209,7 +213,7 @@ function modelMarkup(model) {
        `<div class="formula-group"><h4>${h(group)}</h4>${arr.map((c) => `<div class="formula-line"><small>${h(c.label)}</small><span class="math-box">${h(c.formula)}</span></div>`).join("")}</div>`,
    )
    .join("")}</div>
- <div class="panel"><h3>模型說明</h3><ul class="bullet-lines">${model.variable_descriptions.map((x) => `<li>${h(x)}</li>`).join("")}</ul><div class="tip">優先最佳化不是在運費公式裡直接乘上等級，而是依次求解並固定各優先群組的最佳服務水準。</div><div style="margin-top:17px;color:#789093;font-size:11px">運送與缺口變數：${nfmt(model.number_of_variables)} 個<br/>基礎限制式：${nfmt(model.number_of_constraints)} 條（不含變數界限）</div></div></div>`;
+ <div class="panel"><h3>模型說明</h3><ul class="bullet-lines">${model.variable_descriptions.map((x) => `<li>${h(x)}</li>`).join("")}</ul><div class="tip">每一步先固定已求得的最佳目標值，仍可調整路線與運量。</div><div style="margin-top:17px;color:#789093;font-size:11px">模型變數：${nfmt(model.number_of_variables)} 個<br/>基礎限制式：${nfmt(model.number_of_constraints)} 條（不含變數界限）</div></div></div>`;
 }
 function resultMatrix(stage, rows, cols, matrices) {
   const m = matrices[stage];
@@ -291,7 +295,7 @@ async function solveGraphVersion(version) {
   graphSetStatus("重新求解中…", "pending");
   try {
     const payload = deepcopy(data);
-    const response = await api("/api/solve", payload);
+    const response = await api("/api/solve", { ...payload, compare: true });
     if (version !== graphSolveVersion) return;
     lastResult = response.result;
     graphHasPendingChanges = false;
@@ -890,7 +894,7 @@ function analysisMetricChange(delta) {
 }
 function analysisScenarioSummary(item) {
   if (!item.ok) return `<span class="analysis-invalid">不可行：${h(item.error)}</span>`;
-  return `<span class="${item.quality === "coverage_better" || item.quality === "cost_better" ? "analysis-positive" : ""}">成本 ${nfmt(item.after.cost)}（${analysisMetricChange(item.cost_change)}）<br>缺口 ${nfmt(item.after.shortage)}（${analysisMetricChange(item.shortage_change)}）</span>`;
+  return `<span class="${item.quality === "coverage_better" || item.quality === "cost_better" ? "analysis-positive" : ""}">成本 ${nfmt(item.after.cost)}（${analysisMetricChange(item.cost_change)}）<br>缺口 ${nfmt(item.after.shortage)}（${analysisMetricChange(item.shortage_change)}）${data.strategy === "goal" ? "<br>加權未達量 " + nfmt(item.after.deviation) : ""}</span>`;
 }
 function sensitivityReportMarkup(a) {
   const diffLabel = (x) => (x > 0 ? "增加" : x < 0 ? "降低" : "沒有變化");
@@ -899,7 +903,7 @@ function sensitivityReportMarkup(a) {
    <h4 class="analysis-subheading">系統找到的調整方向</h4>
    ${
      a.suggestions.length
-       ? `<div class="advice-list">${a.suggestions.map((s, i) => `<div class="advice-row"><div class="advice-rank">${i + 1}</div><div class="advice-body"><div class="advice-name">${h(s.label)}</div><div class="advice-tags"><span class="analysis-tag">${s.category === "negotiation" ? "議價假設" : "供需／容量調整"}</span><span class="analysis-tag">${analysisQualityLabels[s.quality] || ""}</span></div><p>新缺口 <b>${nfmt(s.after.shortage)}</b>（變動 ${analysisMetricChange(s.shortage_change)}）；新運費 <b>${nfmt(s.after.cost)}</b>（變動 ${analysisMetricChange(s.cost_change)}）。</p><p class="analysis-caveat">${h(s.note)}</p></div><button type="button" class="button button-ghost button-small" data-suggestion-apply="${i}">套用情境</button></div>`).join("")}</div>`
+       ? `<div class="advice-list">${a.suggestions.map((s, i) => `<div class="advice-row"><div class="advice-rank">${i + 1}</div><div class="advice-body"><div class="advice-name">${h(s.label)}</div><div class="advice-tags"><span class="analysis-tag">${s.category === "negotiation" ? "議價假設" : "供需／容量調整"}</span><span class="analysis-tag">${analysisQualityLabels[s.quality] || ""}</span></div><p>${data.strategy === "goal" ? "加權未達量 " + nfmt(s.after.deviation) + "，" : ""}新缺口 <b>${nfmt(s.after.shortage)}</b>（變動 ${analysisMetricChange(s.shortage_change)}）；新運費 <b>${nfmt(s.after.cost)}</b>（變動 ${analysisMetricChange(s.cost_change)}）。</p><p class="analysis-caveat">${h(s.note)}</p></div><button type="button" class="button button-ghost button-small" data-suggestion-apply="${i}">套用情境</button></div>`).join("")}</div>`
        : '<p class="analysis-explain">測試幅度內沒有找到能改善目前服務目標或運費的單一條件調整；原模型本身已是最優解。你仍可透過下方情境試算探索其他條件。</p>'
    }
    <details class="analysis-details"><summary>查看逐項敏感度測試表（${a.rows.length} 個條件）</summary><div class="table-wrap"><table class="data-table analysis-table"><thead><tr><th>測試項目</th><th>原始值</th><th>增加情境</th><th>減少情境</th></tr></thead><tbody>${a.rows.map((row) => `<tr><th>${h(row.label)}</th><td>${nfmt(row.original)}</td><td>${analysisScenarioSummary(row.plus)}</td><td>${analysisScenarioSummary(row.minus)}</td></tr>`).join("")}</tbody></table></div></details>
@@ -1006,7 +1010,7 @@ function renderResult(r) {
   const opened = new Set($$("#result-container details[open]").map((d) => d.id));
   result.classList.remove("stale");
   const kpis = [
-    ["總運輸成本", nfmt(r.objective), "本次求解最佳值"],
+    ["總運輸成本", nfmt(r.objective), planNames[data.strategy]],
     ["實際配送量", nfmt(r.total_delivered), `供應量 ${nfmt(r.total_supply)}`],
     ["未滿足需求", nfmt(r.total_shortage), `總需求 ${nfmt(r.total_demand)}`],
     ["需求滿足率", `${nfmt(+r.fulfillment_rate.toFixed(2))}%`, "所有需求點合計"],
@@ -1019,10 +1023,12 @@ function renderResult(r) {
   result.innerHTML = `<div class="results-kpis">${kpis.map(([l, v, s], i) => `<div class="kpi ${i === 0 ? "primary" : ""}"><span>${l}</span><strong>${v}</strong><small>${s}</small></div>`).join("")}</div>
  ${networkMarkup()}
  <div class="equation">總運費 Z = Σ（運送量 × 單位運費） = <b>${nfmt(r.objective)}</b>${r.budget_over == null ? "" : `　預算 ${nfmt(data.budget)} · 超支 ${nfmt(r.budget_over)}`}</div>
+ <details id="compare"><summary>比較配送方案　<span class="summary-note">${planHeadline(r)}</span></summary>${planComparison(r)}</details>
+ <details id="balance"><summary>流量驗算與矩陣向量乘積</summary>${balanceMarkup(r)}</details>
  <details id="model"><summary>詳細步驟與限制式</summary>
  ${modelMarkup(r.model)}
   <div class="result-columns"><div class="panel"><h3>各優先等級配送情況</h3><div class="table-wrap"><table class="data-table" style="min-width:320px"><thead><tr><th>等級</th><th>需求</th><th>已送達</th><th>缺口</th></tr></thead><tbody>${r.priorities.map((g) => `<tr><td><span class="badge ${g.priority}">${priorityLabels[g.priority]}</span></td><td>${nfmt(g.demand)}</td><td>${nfmt(g.delivered)}</td><td>${nfmt(g.shortage)}</td></tr>`).join("")}</tbody></table></div></div>
- <div class="panel"><h3>求解說明</h3><div class="result-note">${data.budget != null ? "先最小化超支。" : ""}${data.strategy === "priority" ? "採字典序最佳化，依高 → 中 → 低優先等級最小化缺口，再求最低運費。" : "先最大化總配送量，再於相同配送量條件下最小化運費。"}<br/>所有數量為連續型（非負）變數；結果可能出現小數。</div><ul class="bullet-lines">${r.stages.map((s) => `<li>${s.group === "all" ? "全體需求" : priorityLabels[s.group] + "優先群組"}最小缺口：<strong>${nfmt(s.min_shortage)}</strong></li>`).join("")}</ul></div></div>
+ <div class="panel"><h3>求解說明</h3><div class="result-note">${h(r.model.steps.join(" → "))}${data.strategy === "goal" ? "<br>最佳加權未達量 G = " + nfmt(r.weighted_deviation) : ""}<br/>所有數量為連續型（非負）變數；結果可能出現小數。</div><ul class="bullet-lines">${r.stages.map((s) => `<li>${s.group === "all" ? "全體需求" : priorityLabels[s.group] + "優先群組"}最小缺口：<strong>${nfmt(s.min_shortage)}</strong></li>`).join("")}</ul></div></div>
  <div class="equation">Z = ${r.cost_breakdown.map((b) => nfmt(b.quantity) + " × " + nfmt(b.unit_cost)).join(" + ") || 0} = ${nfmt(r.objective)}</div></details>
  <details id="shipments"><summary>運送表格與成本明細</summary>${matrices}
   <div class="result-columns"><div class="panel"><h3>需求點滿足情況</h3><div class="table-wrap"><table class="data-table" style="min-width:420px"><thead><tr><th>需求點</th><th>優先</th><th>已送達 / 需求</th><th>滿足率</th></tr></thead><tbody>${r.demands.map((d) => `<tr><th>${h(d.name)}</th><td><span class="badge ${d.priority}">${priorityLabels[d.priority]}</span></td><td>${nfmt(d.delivered)} / ${nfmt(d.demand)}</td><td><div class="progress"><span style="width:${Math.min(100, Math.max(0, d.rate))}%"></span></div><small>${nfmt(d.rate)}%</small></td></tr>`).join("")}</tbody></table></div></div>
@@ -1031,6 +1037,7 @@ function renderResult(r) {
  <details id="analysis"><summary>敏感度分析與調整建議</summary>${sensitivityPanelMarkup()}</details>`;
   $$("#result-container details").forEach((d) => (d.open = opened.has(d.id)));
   $("#graph-container").appendChild(resultNetwork(r));
+  bindMix(r);
   renderInspector();
   markGraphSelection();
   focusGraphRestore(focusState);
@@ -1207,7 +1214,7 @@ document.addEventListener("click", (e) => {
   }
   for (const [key, field] of Object.entries({
     mode: "mode",
-    strategy: "strategy",
+
     policy: "supply_policy",
   })) {
     if (btn.dataset[key] && data[field] !== btn.dataset[key]) {
@@ -1243,7 +1250,6 @@ async function bootstrap() {
     notice("讀取範例資料失敗，請重新整理頁面並確認後端伺服器正在執行。");
   }
 }
-bootstrap();
 
 function startRoute() {
   const first = graphStages()[0];
