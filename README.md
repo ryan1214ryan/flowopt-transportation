@@ -1,4 +1,4 @@
-# FlowOpt v5.2｜運輸最佳化與 Gemini 對話
+# FlowOpt v5.2.1｜運輸最佳化與 Gemini 對話
 
 ## 開始使用
 
@@ -7,6 +7,12 @@
 3. 也能直接按「運輸圖表」。沒有題目時先預覽 Walsh，單純預覽不會把範例當成你的題目。修改圖表、指定範例或索取推薦後即連結至該對話。
 4. 按「策略推薦」會回到原對話，依最新圖表重算三種方案。收到回覆後可一鍵套用建議。推薦文字由模型解釋，數字請以求解器與圖表為準。
 5. 不同題目可按「新增對話」。左側可切換或刪除對話，手機請開啟左上角選單。每次切換只顯示一個畫面。
+
+## 核對圖表數字
+
+有圖表後，在同一個對話問「台北到新竹是 3 元嗎？」。若系統辨識出運費和圖表不同，「圖表核對」會先列出實際值。若只有另一條路線符合你說的價格，也會指出是哪一條。詢問不會直接改動圖表。
+
+也可以問「新竹需求是 50 嗎？」或「台北到新竹運量是 30 嗎？」。複雜或有歧義的問法由 Gemini 參考目前的路線與求解資料回答。要調整運費時，請明確說「幫我把台北到新竹改成 3 元」，再按「計算並看圖」。
 
 ## 在 Render 啟用 Gemini
 
@@ -145,7 +151,7 @@ python app.py
 4. **先解壓 ZIP**，將 `app.py`、`solver.py`、`sensitivity.py`、`requirements.txt`、`render.yaml`、`templates/`、`static/` 等**整個專案的內容**上傳到儲存庫**根目錄**。不要只上傳 ZIP，不要多包一層資料夾。
 5. 按 **Commit changes**。GitHub 應能在首頁直接看到 `app.py` 和 `render.yaml`。
 
-> 用 Git 指令也可以：在這個資料夾執行 `git init`、`git add .`、`git commit -m "Deploy FlowOpt v5.2"`，再依 GitHub 建立儲存庫後提供的指令推送。`.gitignore` 會阻擋 `.venv`、暫存檔與日誌。
+> 用 Git 指令也可以：在這個資料夾執行 `git init`、`git add .`、`git commit -m "Deploy FlowOpt v5.2.1"`，再依 GitHub 建立儲存庫後提供的指令推送。`.gitignore` 會阻擋 `.venv`、暫存檔與日誌。
 
 ### 步驟 2：部署至 Render（手動建立服務）
 
@@ -201,6 +207,7 @@ cmd /k start_windows.bat
 .
 ├─ app.py                   Flask 網頁與 API（包含 /health）
 ├─ assistant_service.py     Gemini 介面與運輸資料檢查
+├─ graph_check.py           逐條路線、運量及供需數字核對
 ├─ static/network.js        站點位置、自動走線、轉折點及畫布縮放
 ├─ static/chat.js           多對話、畫面切換與非同步回覆管理
 ├─ solver.py                線性規劃及字典序優先求解

@@ -185,6 +185,14 @@ def run():
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             page.locator(".network-quantity-label").first.click()
             expect(page.locator("[data-graph-edge-cost]")).to_have_value("8")
+            click("#graph-screen [data-chat]")
+            page.fill("#prompt", "台中到高雄不是9元嗎？")
+            click("#send")
+            has("#messages", "圖表核對")
+            has("#messages", "圖上的單位運費是 8 元")
+            click("#calculate")
+            has(".kpi.primary", "340")
+            expect(page.locator(".network-graph")).to_be_visible()
             assert not errors, errors
             assert [c[0] for c in calls] == [
                 "chat",

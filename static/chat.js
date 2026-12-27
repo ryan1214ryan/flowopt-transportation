@@ -251,10 +251,15 @@ async function requestAI(action) {
     append(t, "assistant", reply.reply, {
       source: reply.source,
       revision: t.revision,
-      graph: !!solved,
+      graph: !!solved || !!reply.checked,
       strategy: reply.strategy,
       local: !!solved,
     });
+    // Keep verified questions as context, never as a pending instruction to edit.
+    if (reply.checked && snapshot.messages.slice(snapshot.boundary).filter((m) => m.role === "user").length === 1) {
+      t.boundary = t.messages.length;
+      save(t);
+    }
   } catch (err) {
     if (threads.get(t.id) === t)
       append(
