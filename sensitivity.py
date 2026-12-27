@@ -14,6 +14,7 @@ def _get_metrics(result: dict) -> dict:
     shorts = {r['priority']: float(r['shortage']) for r in result['priorities']}
     return {
         'cost': clean(result['objective']),
+        'over': result.get('budget_over') or 0,
         'delivered': clean(result['total_delivered']),
         'shortage': clean(result['total_shortage']),
         'priority_shortage': {p: clean(shorts.get(p, 0.0)) for p in PRIORITIES},
@@ -22,6 +23,8 @@ def _get_metrics(result: dict) -> dict:
 
 def _comparison(before: dict, after: dict, strategy: str) -> str:
     # Compare the actual hierarchy, never trade priority fulfillment against a cheaper total cost.
+    if before['over'] - after['over'] > 1e-6: return 'cost_better'
+    if after['over'] - before['over'] > 1e-6: return 'cost_worse'
     if strategy == 'priority':
         for p in PRIORITIES:
             change = float(before['priority_shortage'][p]) - float(after['priority_shortage'][p])
@@ -172,7 +175,7 @@ def analyze_problem(payload: Any) -> dict:
     def score(item):
         after = item['after']; delta = tuple(float(before['priority_shortage'][p]) - float(after['priority_shortage'][p]) for p in PRIORITIES)
         if problem['strategy'] == 'cost': delta = (float(before['shortage'])-float(after['shortage']),)
-        return (*delta, float(before['cost'])-float(after['cost']))
+        return (before["over"] - after["over"], *delta, float(before['cost'])-float(after['cost']))
     optimization = sorted([s for s in suggestions if s['category']=='optimization'], key=score, reverse=True)[:6]
     negotiation = sorted([s for s in suggestions if s['category']=='negotiation'], key=score, reverse=True)[:4]
     return {

@@ -93,7 +93,7 @@ def validate_payload(payload: Any) -> dict[str, Any]:
     else:
         costs["source_hub"] = validate_matrix(raw_costs.get("source_hub"), len(supplies), len(hubs), "供應點至轉運點成本")
         costs["hub_demand"] = validate_matrix(raw_costs.get("hub_demand"), len(hubs), len(demands), "轉運點至需求點成本")
-    return {"mode": mode, "strategy": strategy, "supply_policy": supply_policy,
+    return {"budget": real(payload.get("budget"), "運費預算", optional=True), "mode": mode, "strategy": strategy, "supply_policy": supply_policy,
             "supplies": supplies, "hubs": hubs, "demands": demands, "costs": costs}
 
 
@@ -199,6 +199,12 @@ class LPModel:
     def solve(self) -> dict[str, Any]:
         fixed: list[tuple[np.ndarray, float]] = []
         stage_summaries = []
+        budget = self.p.get("budget")
+        if budget is not None:
+            # min max(0, cost - budget), then lock that deviation for later stages.
+            cheapest = self._solve_lp(self.obj_cost, fixed)
+            self.ub_rows.append(self.obj_cost)
+            self.ub_rhs.append(max(budget, cheapest.fun))
         if self.p["strategy"] == "priority":
             groups = [(label, [i for i, demand in enumerate(self.d) if demand["priority"] == label])
                       for label in PRIORITIES]
@@ -258,6 +264,7 @@ class LPModel:
         total_demand = sum(d["demand"] for d in self.d)
         total_delivery = sum(r["delivered"] for r in demand_results)
         return {
+            "budget_over": None if budget is None else clean(max(0, cost-budget)),
             "status": "optimal", "objective": clean(cost), "total_supply": clean(sum(s["supply"] for s in self.s)),
             "total_demand": clean(total_demand), "total_delivered": clean(total_delivery),
             "total_shortage": clean(sum(r["shortage"] for r in demand_results)),
@@ -314,6 +321,10 @@ class LPModel:
         steps = (["優先最小化高 → 中 → 低需求群組的缺口", "固定各群組最佳缺口後，最小化總運輸成本"]
                  if self.p["strategy"] == "priority" else
                  ["先最小化全部需求的總缺口（最大化總配送量）", "固定最低總缺口後，最小化總運輸成本"])
+        if self.p.get("budget") is not None:
+            steps.insert(0, "先最小化超支 d⁺ 並固定其最佳值")
+            constraints.append({"group": "預算目標", "label": "運費",
+                                "formula": f"Z + d⁻ − d⁺ = {fmt(self.p['budget'])}，d⁻, d⁺ ≥ 0"})
         return {"objective": f"min Z = {objective}", "constraints": constraints,
                 "variable_descriptions": [
                     "xᵢⱼ：供應點 i 到需求點 j 的運送量" if not self.h else "xᵢⱼ：供應點 i 到轉運點 j 的運送量",

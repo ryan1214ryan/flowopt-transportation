@@ -1,5 +1,7 @@
 """FlowOpt Flask application, usable locally or via a production WSGI server."""
 from flask import Flask, jsonify, render_template, request
+from algebra import analyze as analyze_matrix
+from goals import solve_goals
 from examples import get_examples
 from solver import ModelError, generate_model, solve_problem
 from sensitivity import analyze_problem, preview_problem
@@ -23,6 +25,16 @@ def index():
 @app.get("/api/examples")
 def examples():
     return jsonify(get_examples())
+
+
+@app.post("/api/algebra")
+@app.post("/api/goals")
+def classroom():
+    calculate = analyze_matrix if request.path == "/api/algebra" else solve_goals
+    try:
+        return jsonify(ok=True, result=calculate(request.get_json(silent=True)))
+    except ModelError as exc:
+        return jsonify(ok=False, error=str(exc)), 400
 
 
 @app.post("/api/model")

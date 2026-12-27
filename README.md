@@ -1,6 +1,24 @@
-# FlowOpt v3.1｜運輸問題線性規劃最佳化（GitHub + Render 免費部署版）
+# FlowOpt v4.0｜管理數學實驗室
 
-FlowOpt 是供管理數學課堂展示的網頁計算器。支援一般運輸問題、單層轉運模式、供給不足與需求優先順序，使用 **Flask + SciPy HiGHS** 求解，並包含可編輯網路圖、需求缺口、數學模型與「逐一變更參數後重新求解」的敏感度情境分析。
+首頁直接載入 Walsh 網路與求解結果。點節點修改供需，點線條或運量修改單位運費。拖曳節點只會移動圖形。使用「＋ 新增」加入節點後，請再新增路線。關閉「自動計算」可以一次修改多項條件，完成後按「重新計算」。
+
+## 四個工具
+
+- **運輸網路**　支援直接運輸、單層轉運、需求分級、路線停用、敏感度及情境試算。「調整條件」裡的預算可留白。設定預算 B 時，先最小化 max(0, Z − B)，再最小化需求缺口，最後最小化成本 Z。強制全數運出時可能超支。運量可為小數。
+- **目標規劃**　可設定 1–10 個非負變數及 1–24 筆條件，選擇連續或整數。硬限制必須滿足。依 P1 到 P12 逐層最小化同級加權偏差，固定每層的最佳值。每次求解時間預算為 5 秒。範例包含 W10 陶器公司及 Bay City。陶器題的加班 10 小時目標等價於總工時目標上限 50，修改正常工時後請一併更新此欄。
+- **矩陣運算**　支援 1–8 列與欄，可輸入整數、小數、分數。提供加減乘、轉置、行列式、反矩陣、A⁻¹B、聯立方程式、高斯消去、RREF、rank、nullity、主元欄與相依關係、Span 及矩陣冪次。對角化模式使用已知的 P、D 驗證 AP = PD，再計算冪次。次方範圍為 −12 至 12。
+- **向量與組合**　用 1–4 個二維或三維欄向量組成矩陣，調整係數觀察 Ax。拖曳圓點調整 x、y，三維時可編輯 z、拖曳空白處旋轉。圖形採浮點近似值，分數驗算可用矩陣乘法。
+
+各頁預設顯示結果與公式，展開「詳細步驟」查看過程。試算不會寫入資料庫，重新整理會清除編輯內容。範例按鈕會換掉目前題目。
+
+## 本機快速啟動
+
+建議使用 Python 3.12。在專案根目錄執行下列指令後開啟 [本機網頁](http://127.0.0.1:5000)。
+
+```powershell
+python -m pip install -r requirements.txt
+python app.py
+```
 
 **部署方式：** 將此資料夾內的所有檔案上傳到 GitHub 儲存庫根目錄，然後在 Render 建立一個 **Free** Web Service。GitHub Pages 本身無法執行此 Python 後端。
 
@@ -16,7 +34,7 @@ FlowOpt 是供管理數學課堂展示的網頁計算器。支援一般運輸問
 4. **先解壓 ZIP**，將 `app.py`、`solver.py`、`sensitivity.py`、`requirements.txt`、`render.yaml`、`templates/`、`static/` 等**整個專案的內容**上傳到儲存庫**根目錄**。不要只上傳 ZIP，不要多包一層資料夾。
 5. 按 **Commit changes**。GitHub 應能在首頁直接看到 `app.py` 和 `render.yaml`。
 
-> 用 Git 指令也可以：在這個資料夾執行 `git init`、`git add .`、`git commit -m "Deploy FlowOpt v3.1"`，再依 GitHub 建立儲存庫後提供的指令推送。`.gitignore` 會阻擋 `.venv`、暫存檔與日誌。
+> 用 Git 指令也可以：在這個資料夾執行 `git init`、`git add .`、`git commit -m "Deploy FlowOpt v4.0"`，再依 GitHub 建立儲存庫後提供的指令推送。`.gitignore` 會阻擋 `.venv`、暫存檔與日誌。
 
 ### 步驟 2：部署至 Render（手動建立服務）
 
@@ -73,10 +91,11 @@ cmd /k start_windows.bat
 ├─ app.py                   Flask 網頁與 API（包含 /health）
 ├─ solver.py                線性規劃及字典序優先求解
 ├─ sensitivity.py           敏感度情境試算
+├─ algebra.py               分數運算與逐步消去
+├─ goals.py                 逐層目標規劃及整數規劃
 ├─ examples.py              包含 Walsh 講義案例
 ├─ requirements.txt         Flask、NumPy、SciPy、Gunicorn
 ├─ render.yaml              Render 免費 Blueprint 設定
-├─ .python-version          Python 3.12（與 SciPy 相容）
 ├─ .gitignore               不提交虛擬環境與日誌
 ├─ templates/index.html     網頁介面
 ├─ static/                  互動程式與樣式

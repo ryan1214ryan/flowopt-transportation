@@ -1,75 +1,112 @@
 <!doctype html>
 <html lang="zh-Hant">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="description" content="運輸與轉運問題的線性規劃教學計算器" />
-  <title>FlowOpt — 運輸最佳化計算器</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
-  <script defer src="{{ url_for('static', filename='app.js') }}"></script>
-</head>
-<body>
-  <div class="shell">
-    <aside class="sidebar">
-      <div class="brand"><div class="brand-icon">F<span>↗</span></div><div><strong>FlowOpt</strong><small>Transportation LP Studio</small></div></div>
-      <p class="sidebar-caption">工作流程</p>
-      <nav class="steps" aria-label="操作步驟">
-        <button class="step current" data-step="1"><span class="step-num">01</span><span><strong>建立題目</strong><small>節點、供需與策略</small></span></button>
-        <button class="step" data-step="2"><span class="step-num">02</span><span><strong>運輸成本</strong><small>成本矩陣與路線</small></span></button>
-        <button class="step" data-step="3"><span class="step-num">03</span><span><strong>數學模型</strong><small>目標函數與限制式</small></span></button>
-        <button class="step" data-step="4"><span class="step-num">04</span><span><strong>最佳化結果</strong><small>成本、敏感度與圖上編輯</small></span></button>
-      </nav>
-      <div class="sidebar-bottom"><div class="status-dot"></div><div><strong>本機運算</strong><small>Python + SciPy HiGHS</small></div></div>
-    </aside>
-
-    <main class="main">
-      <header class="topbar"><span>MANAGEMENT MATHEMATICS <span class="header-divider">/</span> 線性規劃</span><span class="version-pill">v3.0 · 敏感度分析 + 圖上編輯</span></header>
-      <div class="content">
-        <div class="hero"><div class="eyebrow"><span class="eyebrow-dot"></span> LINEAR PROGRAMMING WORKSPACE</div>
-          <h1>運輸最佳化<span>計算器</span></h1>
-          <p>建立供應與需求網路，產生線性規劃模型，找出符合需求優先順序的最低成本運送方案。</p>
-        </div>
-        <div class="notice hidden" id="notice" role="alert"><span id="notice-text"></span><button id="dismiss-notice" aria-label="關閉訊息">×</button></div>
-
-        <section class="screen" data-screen="1">
-          <div class="section-heading"><div><span class="kicker">STEP 01</span><h2>建立運輸問題</h2><p>選擇求解類型、載入範例，設定各地點的供給與需求。</p></div><div class="heading-side">設定問題資料</div></div>
-          <div class="panel example-panel"><div class="example-heading"><div><h3>快速載入教學範例</h3><p>可以先使用講義題目驗算，再修改成自己的運輸問題。</p></div><div class="example-badge">CLASSROOM DATA</div></div>
-            <div class="examples" id="example-buttons"></div>
-          </div>
-          <div class="panel"><div class="panel-title"><span class="panel-icon">◈</span><div><h3>問題與求解設定</h3><p>切換後仍會保留其他模式的成本資料。</p></div></div>
-            <div class="form-grid"><fieldset class="field-group"><legend>問題類型</legend><div class="toggle-group" id="mode-select"><button class="selected" data-mode="transport">一般運輸</button><button data-mode="transshipment">轉運模式</button></div></fieldset>
-              <fieldset class="field-group"><legend>求解策略</legend><div class="toggle-group" id="strategy-select"><button data-strategy="cost">成本優先</button><button class="selected" data-strategy="priority">需求優先</button></div></fieldset>
-              <fieldset class="field-group"><legend>供應量限制</legend><div class="toggle-group" id="policy-select"><button class="selected" data-policy="up_to">不超過供應量</button><button data-policy="all">全部必須運出</button></div></fieldset>
-            </div>
-            <div class="tip" id="strategy-tip">需求優先：先依序降低高、中、低優先等級的缺口，最後在相同服務水準下最小化運輸成本。</div>
-          </div>
-          <div class="node-grid" id="node-editors"></div>
-          <div class="info-strip"><span>ℹ</span> 運送量採用連續型線性規劃，可出現小數。轉運模式限「供應點 → 一層轉運點 → 需求點」。</div>
-          <div class="actions"><button class="button button-ghost" id="reset-example">重設為 Walsh 範例</button><button class="button button-primary" data-next="2">下一步：輸入成本 <span>→</span></button></div>
-        </section>
-
-        <section class="screen hidden" data-screen="2">
-          <div class="section-heading"><div><span class="kicker">STEP 02</span><h2>運輸成本矩陣</h2><p>每個數值代表每運送 1 單位貨物的成本。勾選「停用」即可禁止該路線。</p></div></div>
-          <div class="summary-strip" id="input-summary"></div>
-          <div id="matrix-panels"></div>
-          <div class="info-strip"><span>ℹ</span> 成本 0 代表允許免費運輸；「停用」才代表該路線不存在。空白成本不會自動視為 0。</div>
-          <div class="actions"><button class="button button-ghost" data-next="1">← 上一步</button><button class="button button-primary" data-next="3">下一步：檢查模型 →</button></div>
-        </section>
-
-        <section class="screen hidden" data-screen="3">
-          <div class="section-heading"><div><span class="kicker">STEP 03</span><h2>線性規劃模型</h2><p>根據目前的節點與成本，自動建立目標函數、限制式及求解順序。</p></div></div>
-          <div id="model-container"><div class="empty-state">尚未產生模型，請先完成前面的資料設定。</div></div>
-          <div class="actions"><button class="button button-ghost" data-next="2">← 修改成本</button><button class="button button-primary" id="solve-button">開始最佳化求解 <span>↗</span></button></div>
-        </section>
-
-        <section class="screen hidden" data-screen="4">
-          <div class="section-heading"><div><span class="kicker">STEP 04</span><h2>最佳化運送結果</h2><p>以下是依照目前題目與求解策略計算得到的可行最佳方案。</p></div><button class="button button-ghost button-small" id="print-button">列印 / 儲存 PDF</button></div>
-          <div id="result-container"><div class="empty-state">尚未求解，請先建立數學模型並執行最佳化。</div></div>
-          <div class="actions"><button class="button button-ghost" data-next="3">← 返回模型</button><button class="button button-primary" data-next="1">建立其他題目 →</button></div>
-        </section>
-        <footer class="footer">FlowOpt · 運輸／轉運問題線性規劃教學實作 <span>數學模型 × 最佳化 × 網路視覺化</span></footer>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FlowOpt · 管理數學實驗室</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+    <script defer src="/static/app.js"></script>
+    <script defer src="/static/classroom.js"></script>
+    <script defer src="/static/vectors.js"></script>
+  </head>
+  <body>
+    <aside class="rail">
+      <div class="brand">
+        <svg viewBox="0 0 40 40" aria-hidden="true">
+          <rect width="40" height="40" rx="13" fill="#bd502a" />
+          <path d="M10 26L19 13 30 22M10 26L30 22" stroke="#ffdbc1" stroke-width="2" fill="none" />
+          <g fill="white">
+            <circle cx="10" cy="26" r="3.4" />
+            <circle cx="19" cy="13" r="3.4" />
+            <circle cx="30" cy="22" r="3.4" />
+          </g></svg
+        >FlowOpt
       </div>
+      <nav aria-label="計算工具">
+        <small>最佳化</small>
+        <button data-page="transport" aria-current="page">
+          <svg viewBox="0 0 24 24">
+            <circle cx="5" cy="12" r="3" />
+            <circle cx="18" cy="5" r="3" />
+            <circle cx="18" cy="19" r="3" />
+            <path d="M8 11L15 6M8 13L15 18" /></svg
+          >運輸網路
+        </button>
+        <button data-page="goals">
+          <svg viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="9" />
+            <circle cx="12" cy="12" r="5" />
+            <circle cx="12" cy="12" r="1" /></svg
+          >目標規劃
+        </button>
+        <small>線性代數</small>
+        <button data-page="matrix">
+          <svg viewBox="0 0 24 24"><path d="M6 3H3V21H6M18 3H21V21H18M8 8h1m6 0h1m-8 8h1m6 0h1" /></svg
+          >矩陣運算
+        </button>
+        <button data-page="vector">
+          <svg viewBox="0 0 24 24"><path d="M4 4V20H21M5 19L19 5M12 5H19V12" /></svg>向量與組合
+        </button>
+      </nav>
+      <div class="rail-bottom">
+        <button onclick="window.print()">列印 / 儲存 PDF</button><small>FlowOpt　·　v4.0</small>
+      </div>
+    </aside>
+    <main>
+      <header>
+        <h1 id="title">運輸網路</h1>
+        <div class="tools">
+          <label class="switch"><input type="checkbox" id="auto" checked />自動計算</label
+          ><button class="primary" id="compute">重新計算</button>
+        </div>
+      </header>
+      <section id="transport">
+        <div class="notice hidden" id="notice" role="alert">
+          <span id="notice-text"></span><button id="dismiss-notice">×</button>
+        </div>
+        <div id="transport-bar" class="bar">
+          <select id="example" aria-label="載入範例">
+            <option value="">載入範例</option>
+          </select>
+          <button id="settings">調整條件</button><button id="costs">運費矩陣</button>
+          <span id="graph-live-status" role="status">載入中…</span>
+        </div>
+        <div id="graph-live-alert" class="notice hidden" role="alert"></div>
+        <div id="result-container"></div>
+        <details id="setup">
+          <summary>進階設定與節點資料</summary>
+          <div class="form-grid">
+            <fieldset>
+              <legend>問題類型</legend>
+              <button data-mode="transport">一般運輸</button
+              ><button data-mode="transshipment">轉運模式</button>
+            </fieldset>
+            <fieldset>
+              <legend>求解策略</legend>
+              <button data-strategy="cost">總缺口優先</button
+              ><button data-strategy="priority">分級需求</button>
+            </fieldset>
+            <fieldset>
+              <legend>供應量限制</legend>
+              <button data-policy="up_to">可有剩餘</button><button data-policy="all">全部運出</button>
+            </fieldset>
+          </div>
+          <p id="strategy-tip"></p>
+          <label
+            >運費預算目標 <input type="number" id="budget" min="0" step="any" placeholder="空白代表不限制"
+          /></label>
+          <p>填入後先最小化超支，再依策略降低缺口，最後降低成本。若必須全部運出，運費可能超過預算。</p>
+          <div id="node-editors"></div>
+        </details>
+        <details id="prices">
+          <summary>運費矩陣與停用路線</summary>
+          <p>0 表示免費，勾選「停用」會禁止這條路線。</p>
+          <div id="matrix-panels"></div>
+        </details>
+      </section>
+      <section id="goals" hidden></section>
+      <section id="matrix" hidden></section>
+      <section id="vector" hidden></section>
     </main>
-  </div>
-</body>
+  </body>
 </html>
