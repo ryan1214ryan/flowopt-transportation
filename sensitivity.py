@@ -7,7 +7,7 @@ from __future__ import annotations
 from copy import deepcopy
 import math
 from typing import Any
-from solver import ModelError, LPModel, PRIORITIES, ROUTE_STAGES, validate_payload, clean
+from solver import ModelError, LPModel, PRIORITIES, validate_payload, clean
 
 
 def _get_metrics(result: dict) -> dict:
@@ -57,7 +57,7 @@ def apply_change(problem: dict, change: Any) -> tuple[dict, str]:
     if kind in ('supply', 'demand', 'capacity'):
         collection, field = {'supply': ('supplies', 'supply'), 'demand': ('demands', 'demand'),
                              'capacity': ('hubs', 'capacity')}[kind]
-        if collection == 'hubs' and new['mode'] == 'transport':
+        if collection == 'hubs' and new['mode'] != 'transshipment':
             raise ModelError('一般運輸模式沒有轉運站容量。')
         node = next((x for x in new[collection] if x['id'] == change.get('id')), None)
         if node is None: raise ModelError('找不到指定的情境節點。')
@@ -66,7 +66,7 @@ def apply_change(problem: dict, change: Any) -> tuple[dict, str]:
         label = f"{node['name']} 的{ {'supply':'供應量','demand':'需求量','capacity':'容量'}[kind] }：{old if old is not None else '不限'} → {clean(value)}"
     elif kind == 'route_cost':
         stage = change.get('stage')
-        stages = ROUTE_STAGES[new['mode']]
+        stages = ('direct',) if new['mode'] == 'transport' else ('source_hub', 'hub_demand')
         if stage not in stages: raise ModelError('所選路線不屬於目前問題模式。')
         start, end = {'direct': ('supplies', 'demands'), 'source_hub': ('supplies', 'hubs'),
                       'hub_demand': ('hubs', 'demands')}[stage]
@@ -141,7 +141,7 @@ def analyze_problem(payload: Any) -> dict:
                  lambda val, node_id=src['id']: {'kind': 'supply', 'id': node_id, 'value': val},
                  candidate=True, note='假設供應量可以實際增加；未計入額外採購或產能投資成本。')
 
-    if problem['mode'] != 'transport':
+    if problem['mode'] == 'transshipment':
         for hub, baseline_hub in zip(problem['hubs'], baseline_full['hubs']):
             if hub['capacity'] is None: continue
             saturated = float(baseline_hub['inflow']) >= float(hub['capacity']) - 1e-6
