@@ -72,8 +72,7 @@ function mountGraph(problem, key = "", solved = null) {
   graphHistory = [];
   clearTimeout(graphSolveTimer);
   graphSolveVersion++;
-  graphPositions.transport = {};
-  graphPositions.transshipment = {};
+  for (const key of Object.keys(graphPositions)) graphPositions[key] = {};
   selectedExample = key;
   data = deepcopy(problem);
   idCounter = Math.max(
@@ -98,28 +97,44 @@ function mountGraph(problem, key = "", solved = null) {
     lastResult = solved;
     renderResult(solved);
     graphSetStatus("已求得最佳解", "ready");
-  } else if (auto() || !window.started) solveGraphNow();
-  else {
+  } else {
     $("#result-container").innerHTML = networkMarkup();
     $("#graph-container").appendChild(resultNetwork({ matrices: {} }));
     $("#result-container").classList.remove("stale");
-    graphSetStatus("尚未計算，請按重新計算", "pending");
+    if (auto() || !window.started) solveGraphNow();
+    else graphSetStatus("尚未計算，請按重新計算", "pending");
   }
   window.started = true;
 }
 function renderSettings() {
+  $("#transport").classList.toggle("mixed-routing", data.mode === "mixed");
   $("#budget").value = data.budget ?? "";
-  $$("[data-mode]").forEach((b) => b.classList.toggle("selected", b.dataset.mode === data.mode));
+  for (const [key, value] of [["mode", data.mode], ["policy", data.supply_policy]]) {
+    for (const button of $$(`[data-${key}]`)) {
+      const selected = button.dataset[key] === value;
+      button.classList.toggle("selected", selected);
+      button.setAttribute("aria-pressed", String(selected));
+    }
+  }
+  updateRouteHelp();
   $("#strategy").value = data.strategy;
   $("#target").value = data.target_rate ?? 85;
   $("#goal-controls").hidden = data.strategy !== "goal";
-  $$("[data-policy]").forEach((b) => b.classList.toggle("selected", b.dataset.policy === data.supply_policy));
   $("#strategy-tip").textContent =
     data.strategy === "goal"
       ? "各站達標會先降低各需求點的加權未達量，再降低總缺口，最後降低運費。"
       : data.strategy === "priority"
         ? "分級需求：先依序降低高、中、低優先等級的缺口，最後在相同服務水準下最小化運輸成本。"
         : "總缺口優先：先使總配送量最大，再最小化運費；各需求點的高、中、低等級不影響分配順序。";
+}
+function updateRouteHelp() {
+  const missing = graphStages().filter((stage) =>
+    data.costs[stage].every((row) => row.every((cost) => cost === null)),
+  );
+  $("#route-help").hidden = missing.length === 0;
+  $("#route-help span").textContent = missing.length
+    ? `${missing.map((stage) => matrixNames[stage]).join("、")} 尚無可用路線。取消「停用」並填入單位運費即可啟用。`
+    : "";
 }
 function renderNodeEditors() {
   const configs = [
@@ -142,7 +157,7 @@ function renderNodeEditors() {
           return `<div class="node-row"><div class="node-top"><span class="node-index">NODE ${String(index + 1).padStart(2, "0")}</span><button class="icon-button" type="button" data-remove="${key}" data-id="${h(node.id)}" title="刪除節點" aria-label="刪除 ${h(node.name)}">×</button></div>${label}<div class="node-fields" style="grid-template-columns:${key === "demands" ? "1fr 1fr" : "1fr"}">${details}</div></div>`;
         })
         .join("");
-      return `<div class="panel node-panel ${key === "hubs" && data.mode !== "transshipment" ? "disabled" : ""}"><div class="node-panel-header"><div><span class="node-icon">${icon}</span><div class="node-title">${title} <span style="color:#98aeac">${data[key].length}</span></div><small>${sub}</small></div></div>${rows}<button type="button" class="add-node" data-add="${key}">＋ 新增${title}</button></div>`;
+      return `<div class="panel node-panel ${key === "hubs" && data.mode === "transport" ? "disabled" : ""}"><div class="node-panel-header"><div><span class="node-icon">${icon}</span><div class="node-title">${title} <span style="color:#98aeac">${data[key].length}</span></div><small>${sub}</small></div></div>${rows}<button type="button" class="add-node" data-add="${key}">＋ 新增${title}</button></div>`;
     })
     .join("");
 }
@@ -156,7 +171,7 @@ function costMatrix(stage, rows, cols) {
           .map((col, j) => {
             const value = matrix[i]?.[j];
             const disabled = value === null;
-            return `<td><div class="cost-box ${disabled ? "off" : ""}"><input type="number" min="0" step="any" class="cost-input" value="${h(disabled ? 0 : value)}" data-cost="${stage}" data-i="${i}" data-j="${j}" ${disabled ? "disabled" : ""} aria-label="${h(row.name)} 到 ${h(col.name)} 的成本"/><label><input type="checkbox" data-toggle-cost="${stage}" data-i="${i}" data-j="${j}" ${disabled ? "checked" : ""}/>停用</label></div></td>`;
+            return `<td><div class="cost-box ${disabled ? "off" : ""}"><input type="number" min="0" step="any" class="cost-input" value="${h(disabled ? "" : value)}" data-cost="${stage}" data-i="${i}" data-j="${j}" ${disabled ? "disabled" : ""} aria-label="${h(row.name)} 到 ${h(col.name)} 的成本"/><label><input type="checkbox" data-toggle-cost="${stage}" data-i="${i}" data-j="${j}" ${disabled ? "checked" : ""}/>停用</label></div></td>`;
           })
           .join("")}</tr>`,
     )
@@ -165,10 +180,7 @@ function costMatrix(stage, rows, cols) {
 }
 function renderMatrices() {
   $("#matrix-panels").innerHTML =
-    data.mode === "transport"
-      ? costMatrix("direct", data.supplies, data.demands)
-      : costMatrix("source_hub", data.supplies, data.hubs) +
-        costMatrix("hub_demand", data.hubs, data.demands);
+    graphStages().map((stage) => costMatrix(stage, ...graphSides(stage))).join("");
 }
 function addNode(key) {
   const limit = { supplies: 12, hubs: 8, demands: 12 }[key];
@@ -247,10 +259,15 @@ let graphSolveVersion = 0;
 let graphHasPendingChanges = false;
 let graphDraft = { stage: "direct", i: 0, j: 0, cost: 0 };
 const graphDisabledCostCache = {};
-const graphPositions = { transport: {}, transshipment: {} };
+const graphPositions = { transport: {}, transshipment: {}, mixed: {} };
 const graphNodeTypes = { supplies: "供應點", hubs: "轉運點", demands: "需求點" };
 const graphNodeLimits = { supplies: 12, hubs: 8, demands: 12 };
-const graphStages = () => (data.mode === "transport" ? ["direct"] : ["source_hub", "hub_demand"]);
+const stagesByMode = {
+  transport: ["direct"],
+  transshipment: ["source_hub", "hub_demand"],
+  mixed: ["direct", "source_hub", "hub_demand"],
+};
+const graphStages = () => stagesByMode[data.mode];
 const graphSides = (stage) =>
   stage === "direct"
     ? [data.supplies, data.demands]
@@ -259,7 +276,7 @@ const graphSides = (stage) =>
       : [data.hubs, data.demands];
 const graphRouteKey = (stage, i, j) => {
   const [rows, cols] = graphSides(stage);
-  return `${data.mode}:${stage}:${rows[i]?.id}:${cols[j]?.id}`;
+  return `${stage}:${rows[i]?.id}:${cols[j]?.id}`;
 };
 function recordGraphUndo() {
   graphHistory.push(deepcopy(data));
@@ -294,6 +311,7 @@ function graphMutated(keepEditor = "") {
     selectedExample = "";
     renderExamples();
     if (keepEditor === "node") renderMatrices();
+    if (keepEditor === "cost") updateRouteHelp();
   } else refreshGraphInputs();
   const add = $("#graph-add");
   if (add) {
@@ -576,7 +594,11 @@ function resultNetwork(result) {
       : [145, 540, 935];
   const limit = small ? 10 : 65;
   const maxNum = Math.max(...groups.map((g) => g.length));
-  const height = Math.max(340, maxNum * 101 + 107),
+  const mixed = data.mode === "mixed";
+  const directCount = result.matrices.direct?.flat().filter((v) => v > 1e-8).length || 0;
+  const lanes = Math.min(12, Math.max(1, directCount));
+  const top = mixed ? 45 + (lanes - 1) * 31 : 0;
+  const height = Math.max(340, maxNum * 101 + 107) + top,
     width = small ? 660 : 1080;
   const ns = "http://www.w3.org/2000/svg",
     svg = document.createElementNS(ns, "svg");
@@ -602,28 +624,32 @@ function resultNetwork(result) {
     });
   marker.appendChild(make("path", { d: "M0,0 L8,3 L0,6 Z", fill: "#c05b31" }));
   defs.appendChild(marker);
+  if (mixed) {
+    const directMarker = marker.cloneNode(true);
+    directMarker.id = "directArrow";
+    directMarker.firstChild.setAttribute("fill", "#207460");
+    defs.appendChild(directMarker);
+  }
   svg.appendChild(defs);
   const cache = graphPositions[data.mode],
     points = {};
   groups.forEach((group, gi) =>
     group.forEach((item, i) => {
-      const base = { x: xs[gi], y: (height * (i + 1)) / (group.length + 1) };
+      const base = { x: xs[gi], y: top + ((height - top) * (i + 1)) / (group.length + 1) };
       const old = cache[item.id];
       points[item.id] = old
         ? {
             x: Math.min(xs[gi] + limit, Math.max(xs[gi] - limit, old.x)),
-            y: Math.min(height - 46, Math.max(70, old.y)),
+            y: Math.min(height - 46, Math.max(70 + top, old.y)),
           }
         : base;
     }),
   );
-  const edgeInfo =
-    data.mode === "transport"
-      ? [{ key: "direct", from: 0, to: 1 }]
-      : [
-          { key: "source_hub", from: 0, to: 1 },
-          { key: "hub_demand", from: 1, to: 2 },
-        ];
+  const edgeInfo = graphStages().map((key) => ({
+    key,
+    from: key === "hub_demand" ? 1 : 0,
+    to: key === "source_hub" ? 1 : groups.length - 1,
+  }));
   let maxValue = 0,
     active = 0;
   edgeInfo.forEach(({ key }) =>
@@ -634,10 +660,16 @@ function resultNetwork(result) {
       }),
     ),
   );
-  function curve(a, b) {
+  // Direct shipments bypass the hub column, even while nodes are dragged.
+  let directIndex = 0;
+  function curve(a, b, lane) {
     const sx = a.x + 78,
       ex = b.x - 78,
       d = Math.max(8, (ex - sx) * 0.42);
+    if (lane) {
+      const left = sx + (ex - sx) * 0.33, right = ex - (ex - sx) * 0.33;
+      return `M${sx},${a.y - 12} C${sx + 60},${a.y - 12} ${sx + 12},${lane} ${left},${lane} H${right} C${ex - 12},${lane} ${ex - 60},${b.y - 12} ${ex},${b.y - 12}`;
+    }
     return `M${sx},${a.y} C${sx + d},${a.y} ${ex - d},${b.y} ${ex},${b.y}`;
   }
   const linkParts = [];
@@ -656,15 +688,18 @@ function resultNetwork(result) {
           class: `graph-link ${isActive ? "active" : "inactive"}`,
           "data-graph-edge": `${key}:${i}:${j}`,
         });
-        const shape = curve(fromP, toP);
+        const bypass = mixed && key === "direct";
+        const index = bypass && isActive ? directIndex++ : 0;
+        const lane = bypass ? 54 + 31 * (isActive ? index % lanes : (i + j) % lanes) : 0;
+        const shape = curve(fromP, toP, lane);
         const path = make("path", {
           d: shape,
           class: "network-edge-visible",
           fill: "none",
-          stroke: isActive ? "#c05b31" : "#d8cdc0",
+          stroke: isActive ? (bypass ? "#207460" : "#c05b31") : "#d8cdc0",
           "stroke-width": isActive ? 2.5 + Math.sqrt(amount / (maxValue || 1)) * 5 : 1.7,
           "stroke-linecap": "round",
-          "marker-end": isActive ? "url(#flowArrow)" : "none",
+          "marker-end": isActive ? (bypass ? "url(#directArrow)" : "url(#flowArrow)") : "none",
         });
         const hit = make("path", {
           d: shape,
@@ -691,7 +726,7 @@ function resultNetwork(result) {
         });
         if (isActive) svg.appendChild(g);
         else svg.prepend(g);
-        linkParts.push({ g, fromId: s.id, toId: t.id });
+        linkParts.push({ g, fromId: s.id, toId: t.id, lane });
         if (isActive && active <= 12) {
           const labelG = make("g", { class: "network-quantity-label" }),
             tx = (fromP.x + toP.x) / 2,
@@ -704,13 +739,13 @@ function resultNetwork(result) {
               height: 24,
               rx: 11,
               fill: "#fffaf3",
-              stroke: "#e4b395",
+              stroke: bypass ? "#79b5a3" : "#e4b395",
             }),
           );
           labelG.appendChild(
             make(
               "text",
-              { x: 0, y: 3, "text-anchor": "middle", fill: "#943b1a", "font-size": 15, "font-weight": 800 },
+              { x: 0, y: 3, "text-anchor": "middle", fill: bypass ? "#186552" : "#943b1a", "font-size": 15, "font-weight": 800 },
               nfmt(+amount.toFixed(2)),
             ),
           );
@@ -730,9 +765,13 @@ function resultNetwork(result) {
     for (const part of linkParts) {
       const a = points[part.fromId],
         b = points[part.toId];
-      const d = curve(a, b);
+      const d = curve(a, b, part.lane);
       part.g.querySelectorAll("path").forEach((el) => el.setAttribute("d", d));
       if (!part.labelG) continue;
+      if (part.lane) {
+        part.labelG.setAttribute("transform", `translate(${(a.x + b.x) / 2},${part.lane})`);
+        continue;
+      }
       const sx = a.x + 78,
         ex = b.x - 78,
         delta = Math.max(8, (ex - sx) * 0.42);
@@ -837,7 +876,7 @@ function resultNetwork(result) {
         if (!drag.moved) return;
         points[item.id] = {
           x: Math.max(xs[gi] - limit, Math.min(xs[gi] + limit, drag.originalX + dx)),
-          y: Math.max(70, Math.min(height - 46, drag.originalY + dy)),
+          y: Math.max(70 + top, Math.min(height - 46, drag.originalY + dy)),
         };
         cache[item.id] = { ...points[item.id] };
         g.setAttribute("transform", `translate(${points[item.id].x},${points[item.id].y})`);
@@ -889,7 +928,7 @@ function adjustmentTargets() {
     targets.push({ label: `供應量｜${s.name}`, kind: "supply", id: s.id, original: s.supply });
   for (const d of data.demands)
     targets.push({ label: `需求量｜${d.name}`, kind: "demand", id: d.id, original: d.demand });
-  if (data.mode === "transshipment")
+  if (data.mode !== "transport")
     for (const t of data.hubs) {
       targets.push({ label: `轉運容量｜${t.name}`, kind: "capacity", id: t.id, original: t.capacity });
     }
@@ -1019,10 +1058,10 @@ function applyScenarioChange(change) {
 function networkMarkup() {
   return ` <div class="network">
  <div class="netbar"><h2>配送路線</h2>
- <div class="tools"><select id="graph-add" aria-label="新增節點或路線"><option value="">＋ 新增</option><option value="supplies">供應點</option>${data.mode === "transshipment" ? '<option value="hubs">轉運點</option>' : ""}<option value="demands">需求點</option><option value="route">路線</option></select>
+ <div class="tools"><select id="graph-add" aria-label="新增節點或路線"><option value="">＋ 新增</option><option value="supplies">供應點</option>${data.mode !== "transport" ? '<option value="hubs">轉運點</option>' : ""}<option value="demands">需求點</option><option value="route">路線</option></select>
  <button data-graph-undo ${graphHistory.length ? "" : "disabled"}>↶ 復原</button><button id="layout">重排</button></div></div>
  <div class="graph-workspace"><div id="graph-container"></div><aside id="graph-inspector" hidden></aside></div>
- <div class="legend"><span>點選節點或路線編輯，拖曳節點調整位置</span><span><i></i> 運送量　<i class="muted"></i> 未使用</span></div></div>
+ <div class="legend"><span>點選節點或路線編輯，拖曳節點調整位置</span><span><span class="mixed-key"><i class="direct-key"></i> 直送　<i></i> 轉運　</span><span class="single-key"><i></i> 運送量　</span><i class="muted"></i> 未使用</span></div></div>
 `;
 }
 function renderResult(r) {
@@ -1037,10 +1076,7 @@ function renderResult(r) {
     ["需求滿足率", `${nfmt(+r.fulfillment_rate.toFixed(2))}%`, "所有需求點合計"],
   ];
   const matrices =
-    data.mode === "transport"
-      ? resultMatrix("direct", data.supplies, data.demands, r.matrices)
-      : resultMatrix("source_hub", data.supplies, data.hubs, r.matrices) +
-        resultMatrix("hub_demand", data.hubs, data.demands, r.matrices);
+    graphStages().map((stage) => resultMatrix(stage, ...graphSides(stage), r.matrices)).join("");
   result.innerHTML = `<div class="results-kpis">${kpis.map(([l, v, s], i) => `<div class="kpi ${i === 0 ? "primary" : ""}"><span>${l}</span><strong>${v}</strong><small>${s}</small></div>`).join("")}</div>
  ${networkMarkup()}
  <div class="equation">總運費 Z = Σ（運送量 × 單位運費） = <b>${nfmt(r.objective)}</b>${r.budget_over == null ? "" : `　預算 ${nfmt(data.budget)} · 超支 ${nfmt(r.budget_over)}`}</div>
@@ -1068,6 +1104,7 @@ function changeStateInput(target) {
   if (key) {
     const found = data[key].find((x) => x.id === target.dataset.id);
     if (!found) return;
+    recordGraphUndo();
     const field = target.dataset.field;
     const value = target.value;
     found[field] =
@@ -1085,8 +1122,15 @@ function changeStateInput(target) {
   }
   const stage = target.dataset.cost;
   if (stage) {
-    data.costs[stage][Number(target.dataset.i)][Number(target.dataset.j)] =
-      target.value === "" ? "" : Number(target.value);
+    const row = data.costs[stage][Number(target.dataset.i)];
+    const j = Number(target.dataset.j);
+    const value = validGraphNumber(target.value);
+    if (value === undefined) {
+      target.value = row[j] ?? "";
+      return;
+    }
+    recordGraphUndo();
+    row[j] = value;
     graphSelection = null;
     graphMutated("cost");
     renderInspector();
@@ -1127,7 +1171,7 @@ document.addEventListener("change", (e) => {
       graphDraft.cost =
         data.costs[graphDraft.stage]?.[0]?.[0] ??
         graphDisabledCostCache[graphRouteKey(graphDraft.stage, 0, 0)] ??
-        0;
+        "";
       renderInspector();
     } else if (field === "i" || field === "j") {
       const i = Number(graphDraft.i),
@@ -1135,14 +1179,13 @@ document.addEventListener("change", (e) => {
       graphDraft.cost =
         data.costs[graphDraft.stage]?.[i]?.[j] ??
         graphDisabledCostCache[graphRouteKey(graphDraft.stage, i, j)] ??
-        0;
+        "";
       renderInspector();
     }
   }
 });
 document.addEventListener("change", (e) => {
   if (e.target.matches("[data-node], [data-cost]")) {
-    recordGraphUndo();
     changeStateInput(e.target);
   }
   if (e.target.id === "graph-add") {
@@ -1156,10 +1199,27 @@ document.addEventListener("change", (e) => {
       stage = target.dataset.toggleCost,
       i = Number(target.dataset.i),
       j = Number(target.dataset.j);
-    recordGraphUndo();
     const key = graphRouteKey(stage, i, j);
+    if (!target.checked && graphDisabledCostCache[key] == null) {
+      // Keep the route disabled until the user supplies a price, including an explicit zero.
+      const box = target.closest(".cost-box");
+      const input = box.querySelector("[data-cost]");
+      box.classList.remove("off");
+      input.disabled = false;
+      input.placeholder = "填運費";
+      input.focus();
+      input.addEventListener("blur", () => {
+        if (data.costs[stage][i][j] === null) {
+          input.disabled = true;
+          target.checked = true;
+          box.classList.add("off");
+        }
+      }, { once: true });
+      return;
+    }
+    recordGraphUndo();
     if (target.checked) graphDisabledCostCache[key] = data.costs[stage][i][j];
-    data.costs[stage][i][j] = target.checked ? null : (graphDisabledCostCache[key] ?? 0);
+    data.costs[stage][i][j] = target.checked ? null : graphDisabledCostCache[key];
     graphSelection = null;
     graphMutated();
     renderInspector();
@@ -1235,7 +1295,6 @@ document.addEventListener("click", (e) => {
   }
   for (const [key, field] of Object.entries({
     mode: "mode",
-
     policy: "supply_policy",
   })) {
     if (btn.dataset[key] && data[field] !== btn.dataset[key]) {
@@ -1254,6 +1313,7 @@ $("#budget").onchange = (e) =>
 for (const [btn, id] of [
   ["settings", "setup"],
   ["costs", "prices"],
+  ["route-prices", "prices"],
 ]) {
   $("#" + btn).onclick = () => {
     const el = $("#" + id);
@@ -1267,7 +1327,7 @@ function startRoute() {
     stage: first,
     i: 0,
     j: 0,
-    cost: data.costs[first][0][0] ?? graphDisabledCostCache[graphRouteKey(first, 0, 0)] ?? 0,
+    cost: data.costs[first][0][0] ?? graphDisabledCostCache[graphRouteKey(first, 0, 0)] ?? "",
   };
   graphSelection = { type: "builder" };
   renderInspector();

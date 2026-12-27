@@ -10,6 +10,11 @@ from scipy.optimize import linprog
 
 PRIORITIES = ("high", "medium", "low")
 STRATEGIES = ("cost", "priority", "goal")
+ROUTE_STAGES = {
+    "transport": ("direct",),
+    "transshipment": ("source_hub", "hub_demand"),
+    "mixed": ("direct", "source_hub", "hub_demand"),
+}
 WEIGHTS = {"high": 3, "medium": 2, "low": 1}
 LIMITS = {"supplies": 12, "hubs": 8, "demands": 12}
 
@@ -47,8 +52,8 @@ def validate_payload(payload: Any) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ModelError("請提交有效的 JSON 題目資料。")
     mode = payload.get("mode")
-    if mode not in ("transport", "transshipment"):
-        raise ModelError("請先選擇一般運輸或轉運問題。")
+    if not isinstance(mode, str) or mode not in ROUTE_STAGES:
+        raise ModelError("請選擇只直送、必經轉運點或兩者皆可。")
     strategy = payload.get("strategy", "priority")
     if strategy not in STRATEGIES:
         raise ModelError("求解策略不正確。")
@@ -88,14 +93,14 @@ def validate_payload(payload: Any) -> dict[str, Any]:
         return result
 
     supplies, demands = nodes("supplies", 1), nodes("demands", 1)
-    hubs = nodes("hubs", 1) if mode == "transshipment" else []
+    hubs = nodes("hubs", 1) if mode != "transport" else []
     raw_costs = payload.get("costs")
     if not isinstance(raw_costs, dict):
         raise ModelError("尚未輸入運輸成本矩陣。")
     costs: dict[str, list[list[float | None]]] = {}
-    if mode == "transport":
+    if "direct" in ROUTE_STAGES[mode]:
         costs["direct"] = validate_matrix(raw_costs.get("direct"), len(supplies), len(demands), "一般運輸成本")
-    else:
+    if hubs:
         costs["source_hub"] = validate_matrix(raw_costs.get("source_hub"), len(supplies), len(hubs), "供應點至轉運點成本")
         costs["hub_demand"] = validate_matrix(raw_costs.get("hub_demand"), len(hubs), len(demands), "轉運點至需求點成本")
     target = real(payload.get("target_rate", 85), "各點目標滿足率")
@@ -149,9 +154,9 @@ class LPModel:
                         self.arcs.append(Arc(f"{prefix}{i+1}_{j+1}", stage, i, j, cost))
                         self.arc_indices[(stage, i, j)] = index
                         self.costs.append(cost)
-        if self.p["mode"] == "transport":
-            add("direct", self.p["costs"]["direct"], "x")
-        else:
+        if "direct" in self.p["costs"]:
+            add("direct", self.p["costs"]["direct"], "z" if self.h else "x")
+        if self.h:
             add("source_hub", self.p["costs"]["source_hub"], "x")
             add("hub_demand", self.p["costs"]["hub_demand"], "y")
 
@@ -267,10 +272,8 @@ class LPModel:
                 hubs_out[arc.i] += value; fulfilled[arc.j] += value
 
         matrices: dict[str, list[list[float]]] = {}
-        matrices_def = ([ ("direct", len(self.s), len(self.d)) ] if not self.h else
-                        [("source_hub", len(self.s), len(self.h)), ("hub_demand", len(self.h), len(self.d))])
-        for stage, rows, cols in matrices_def:
-            matrix = [[0.0] * cols for _ in range(rows)]
+        for stage, costs in self.p["costs"].items():
+            matrix = [[0.0] * len(row) for row in costs]
             for arc in self.arcs:
                 if arc.stage == stage:
                     matrix[arc.i][arc.j] = clean(amounts[self.arc_indices[(stage, arc.i, arc.j)]])
@@ -372,6 +375,7 @@ class LPModel:
                 "variable_descriptions": [
                     "xᵢⱼ：供應點 i 到需求點 j 的運送量" if not self.h else "xᵢⱼ：供應點 i 到轉運點 j 的運送量",
                     *(["yⱼₖ：轉運點 j 到需求點 k 的運送量"] if self.h else []),
+                    *(["zᵢₖ：供應點 i 直送到需求點 k 的運送量"] if self.p["mode"] == "mixed" else []),
                     "uₖ：需求點 k 的未滿足數量（缺口）",
                     *(["gₖ：需求點 k 距指定滿足率還差的數量，只計不足。"] if self.goal else [])],
                 "steps": steps, "number_of_variables": self.n,

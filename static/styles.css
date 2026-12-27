@@ -236,6 +236,84 @@ header .tools {
 .bar button {
   font-weight: 600;
 }
+.graph-options,
+.graph-options [role="group"],
+.option-buttons,
+#route-help {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.graph-options,
+#route-help {
+  justify-content: space-between;
+  padding: 9px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--paper);
+  margin-bottom: 14px;
+  font-size: 14px;
+}
+.graph-options [role="group"] > span {
+  font-weight: 600;
+  color: #695b51;
+}
+.option-buttons {
+  gap: 3px;
+  padding: 3px;
+  border-radius: 10px;
+  background: #f5f0e9;
+}
+.option-buttons button {
+  background: transparent;
+  border-color: transparent;
+  border-radius: 8px;
+  padding: 5px 12px;
+}
+.option-buttons button:hover {
+  background: #fffaf3;
+}
+.option-buttons button.selected {
+  color: white;
+  background: var(--warm);
+}
+#route-help {
+  background: #fff4e3;
+  color: #85401a;
+}
+#route-help button {
+  padding: 4px 10px;
+}
+.legend i.direct-key {
+  border-color: var(--teal);
+}
+.mixed-routing .single-key,
+#transport:not(.mixed-routing) .mixed-key {
+  display: none;
+}
+@media (max-width: 680px) {
+  .graph-options {
+    padding: 8px;
+    font-size: 13px;
+    gap: 6px;
+  }
+  .graph-options [role="group"] {
+    flex: 1 1 100%;
+    gap: 4px;
+  }
+  .graph-options [role="group"] > span {
+    min-width: 5.2em;
+  }
+  .option-buttons {
+    flex: 1 0 auto;
+    gap: 1px;
+  }
+  .option-buttons button {
+    flex: auto;
+    padding: 7px 4px;
+  }
+}
 #graph-live-status {
   margin-left: auto;
   font-size: 13px;
