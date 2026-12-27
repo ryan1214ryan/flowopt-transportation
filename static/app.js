@@ -59,6 +59,7 @@ function renderExamples() {
 }
 function loadExample(key) {
   if (!examples[key]) return;
+  graphOwner.layouts = {};
   mountGraph(examples[key].problem, key);
   saveGraphEdit();
   graphOwner.example = key;
@@ -72,7 +73,7 @@ function mountGraph(problem, key = "", solved = null) {
   graphHistory = [];
   clearTimeout(graphSolveTimer);
   graphSolveVersion++;
-  for (const key of Object.keys(graphPositions)) graphPositions[key] = {};
+  diagram.disconnect();
   selectedExample = key;
   data = deepcopy(problem);
   idCounter = Math.max(
@@ -99,7 +100,7 @@ function mountGraph(problem, key = "", solved = null) {
     graphSetStatus("已求得最佳解", "ready");
   } else {
     $("#result-container").innerHTML = networkMarkup();
-    $("#graph-container").appendChild(resultNetwork({ matrices: {} }));
+    diagram.draw({ matrices: {} });
     $("#result-container").classList.remove("stale");
     if (auto() || !window.started) solveGraphNow();
     else graphSetStatus("尚未計算，請按重新計算", "pending");
@@ -230,7 +231,7 @@ function removeNode(key, id) {
   }
   {
     graphSelection = null;
-    Object.values(graphPositions).forEach((p) => delete p[id]);
+    diagram.removeNode(id);
     graphMutated();
     renderInspector();
   }
@@ -259,7 +260,6 @@ let graphSolveVersion = 0;
 let graphHasPendingChanges = false;
 let graphDraft = { stage: "direct", i: 0, j: 0, cost: 0 };
 const graphDisabledCostCache = {};
-const graphPositions = { transport: {}, transshipment: {}, mixed: {} };
 const graphNodeTypes = { supplies: "供應點", hubs: "轉運點", demands: "需求點" };
 const graphNodeLimits = { supplies: 12, hubs: 8, demands: 12 };
 const stagesByMode = {
@@ -278,8 +278,8 @@ const graphRouteKey = (stage, i, j) => {
   const [rows, cols] = graphSides(stage);
   return `${stage}:${rows[i]?.id}:${cols[j]?.id}`;
 };
-function recordGraphUndo() {
-  graphHistory.push(deepcopy(data));
+function recordGraphUndo(layoutOnly = false) {
+  graphHistory.push({ problem: layoutOnly ? null : deepcopy(data), layouts: deepcopy(graphOwner.layouts || {}) });
   if (graphHistory.length > 25) graphHistory.shift();
 }
 function graphSetStatus(message, kind = "ready") {
@@ -322,7 +322,7 @@ function graphMutated(keepEditor = "") {
   graphSetStatus(auto() ? "更新中…" : "已修改，請重新計算", "pending");
   $("#result-container").classList.add("stale");
   if ($("#graph-container")) {
-    $("#graph-container").replaceChildren(resultNetwork({ matrices: {} }));
+    diagram.draw({ matrices: {} });
     markGraphSelection();
   }
   clearTimeout(graphSolveTimer);
@@ -353,14 +353,14 @@ function solveGraphNow() {
 }
 function graphUndo() {
   if (!graphHistory.length) return;
-  data = graphHistory.pop();
+  const previous = graphHistory.pop();
+  graphOwner.layouts = previous.layouts;
   graphSelection = null;
-  const ids = new Set([...data.supplies, ...data.hubs, ...data.demands].map((n) => n.id));
-  Object.values(graphPositions).forEach((positions) =>
-    Object.keys(positions).forEach((id) => {
-      if (!ids.has(id)) delete positions[id];
-    }),
-  );
+  if (!previous.problem) {
+    diagram.refresh();
+    return;
+  }
+  data = previous.problem;
   graphMutated();
   renderInspector();
 }
@@ -382,6 +382,7 @@ function selectGraphEdge(stage, i, j) {
 function markGraphSelection() {
   const svg = $("#graph-container svg");
   if (!svg) return;
+  diagram.highlight();
   svg
     .querySelectorAll("[data-graph-node]")
     .forEach((el) =>
@@ -419,8 +420,9 @@ function graphInspectorEdge(stage, i, j) {
  <div class="inspector-stats"><span>目前運送量 <strong>${nfmt(used)}</strong></span><span>單位成本 <strong>${cost === null ? "已停用" : nfmt(cost)}</strong></span></div>
  <label class="inspector-field">單位運輸成本<input type="number" min="0" step="any" data-graph-edge-cost value="${h(cost ?? 0)}" ${cost === null ? "disabled" : ""}/></label>
  <label class="graph-check"><input type="checkbox" data-graph-edge-enabled ${cost !== null ? "checked" : ""}/> 啟用此路線</label>
+ <button type="button" data-auto-route>恢復這條線的自動走線</button>
  <button type="button" class="button button-ghost button-small" data-graph-edit-other>選擇其他路線</button>
- <p class="inspector-help">路線數量由線性規劃求解器決定，不能直接指定最佳運送量。你可以修改成本或禁止路線，再重新計算。</p>`;
+ <p class="inspector-help">拖曳線條可新增轉折點，拖曳圓點可調整位置。雙擊圓點即可移除。調整線形不會改變運量。</p>`;
 }
 function graphInspectorBuilder() {
   let stage = graphStages().includes(graphDraft.stage) ? graphDraft.stage : graphStages()[0];
@@ -580,324 +582,6 @@ function saveGraphRoute() {
   graphSelection = { type: "edge", stage, i, j };
   renderInspector();
 }
-function resultNetwork(result) {
-  const groups =
-    data.mode === "transport" ? [data.supplies, data.demands] : [data.supplies, data.hubs, data.demands];
-  const kinds = data.mode === "transport" ? ["supplies", "demands"] : ["supplies", "hubs", "demands"];
-  const small = matchMedia("(max-width: 800px)").matches;
-  const xs = small
-    ? groups.length === 2
-      ? [90, 570]
-      : [90, 330, 570]
-    : groups.length === 2
-      ? [175, 905]
-      : [145, 540, 935];
-  const limit = small ? 10 : 65;
-  const maxNum = Math.max(...groups.map((g) => g.length));
-  const mixed = data.mode === "mixed";
-  const directCount = result.matrices.direct?.flat().filter((v) => v > 1e-8).length || 0;
-  const lanes = Math.min(12, Math.max(1, directCount));
-  const top = mixed ? 45 + (lanes - 1) * 31 : 0;
-  const height = Math.max(340, maxNum * 101 + 107) + top,
-    width = small ? 660 : 1080;
-  const ns = "http://www.w3.org/2000/svg",
-    svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-  svg.setAttribute("class", "network-graph");
-  svg.setAttribute("role", "group");
-  svg.setAttribute("aria-label", "可編輯的運輸網路圖：點選節點或路線修改，拖曳節點調整顯示位置");
-  const make = (tag, attrs = {}, text) => {
-    let e = document.createElementNS(ns, tag);
-    Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, String(v)));
-    if (text !== undefined) e.textContent = String(text);
-    return e;
-  };
-  const defs = make("defs"),
-    marker = make("marker", {
-      id: "flowArrow",
-      markerWidth: 9,
-      markerHeight: 9,
-      refX: 8,
-      refY: 3,
-      orient: "auto",
-      markerUnits: "userSpaceOnUse",
-    });
-  marker.appendChild(make("path", { d: "M0,0 L8,3 L0,6 Z", fill: "#c05b31" }));
-  defs.appendChild(marker);
-  if (mixed) {
-    const directMarker = marker.cloneNode(true);
-    directMarker.id = "directArrow";
-    directMarker.firstChild.setAttribute("fill", "#207460");
-    defs.appendChild(directMarker);
-  }
-  svg.appendChild(defs);
-  const cache = graphPositions[data.mode],
-    points = {};
-  groups.forEach((group, gi) =>
-    group.forEach((item, i) => {
-      const base = { x: xs[gi], y: top + ((height - top) * (i + 1)) / (group.length + 1) };
-      const old = cache[item.id];
-      points[item.id] = old
-        ? {
-            x: Math.min(xs[gi] + limit, Math.max(xs[gi] - limit, old.x)),
-            y: Math.min(height - 46, Math.max(70 + top, old.y)),
-          }
-        : base;
-    }),
-  );
-  const edgeInfo = graphStages().map((key) => ({
-    key,
-    from: key === "hub_demand" ? 1 : 0,
-    to: key === "source_hub" ? 1 : groups.length - 1,
-  }));
-  let maxValue = 0,
-    active = 0;
-  edgeInfo.forEach(({ key }) =>
-    result.matrices[key]?.forEach((row) =>
-      row.forEach((v) => {
-        maxValue = Math.max(maxValue, v);
-        if (v > 1e-8) active++;
-      }),
-    ),
-  );
-  // Direct shipments bypass the hub column, even while nodes are dragged.
-  let directIndex = 0;
-  function curve(a, b, lane) {
-    const sx = a.x + 78,
-      ex = b.x - 78,
-      d = Math.max(8, (ex - sx) * 0.42);
-    if (lane) {
-      const left = sx + (ex - sx) * 0.33, right = ex - (ex - sx) * 0.33;
-      return `M${sx},${a.y - 12} C${sx + 60},${a.y - 12} ${sx + 12},${lane} ${left},${lane} H${right} C${ex - 12},${lane} ${ex - 60},${b.y - 12} ${ex},${b.y - 12}`;
-    }
-    return `M${sx},${a.y} C${sx + d},${a.y} ${ex - d},${b.y} ${ex},${b.y}`;
-  }
-  const linkParts = [];
-  for (const { key, from, to } of edgeInfo) {
-    data.costs[key].forEach((row, i) =>
-      row.forEach((cost, j) => {
-        if (cost === null) return;
-        const s = groups[from][i],
-          t = groups[to][j];
-        if (!s || !t) return;
-        const amount = result.matrices[key]?.[i]?.[j] || 0,
-          isActive = amount > 1e-8,
-          fromP = points[s.id],
-          toP = points[t.id];
-        const g = make("g", {
-          class: `graph-link ${isActive ? "active" : "inactive"}`,
-          "data-graph-edge": `${key}:${i}:${j}`,
-        });
-        const bypass = mixed && key === "direct";
-        const index = bypass && isActive ? directIndex++ : 0;
-        const lane = bypass ? 54 + 31 * (isActive ? index % lanes : (i + j) % lanes) : 0;
-        const shape = curve(fromP, toP, lane);
-        const path = make("path", {
-          d: shape,
-          class: "network-edge-visible",
-          fill: "none",
-          stroke: isActive ? (bypass ? "#207460" : "#c05b31") : "#d8cdc0",
-          "stroke-width": isActive ? 2.5 + Math.sqrt(amount / (maxValue || 1)) * 5 : 1.7,
-          "stroke-linecap": "round",
-          "marker-end": isActive ? (bypass ? "url(#directArrow)" : "url(#flowArrow)") : "none",
-        });
-        const hit = make("path", {
-          d: shape,
-          class: "network-edge-hit",
-          fill: "none",
-          stroke: "transparent",
-          "stroke-width": 20,
-          tabindex: 0,
-          role: "button",
-          "aria-label": `${s.name} 到 ${t.name}：成本 ${nfmt(cost)}，目前運送 ${nfmt(amount)}。按下可編輯`,
-        });
-        g.appendChild(path);
-        g.appendChild(hit);
-        g.appendChild(
-          make("title", {}, `${s.name} → ${t.name}；運送 ${nfmt(amount)}；單位成本 ${nfmt(cost)}`),
-        );
-        const open = () => selectGraphEdge(key, i, j);
-        hit.addEventListener("click", open);
-        hit.addEventListener("keydown", (e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            open();
-          }
-        });
-        if (isActive) svg.appendChild(g);
-        else svg.prepend(g);
-        linkParts.push({ g, fromId: s.id, toId: t.id, lane });
-        if (isActive && active <= 12) {
-          const labelG = make("g", { class: "network-quantity-label" }),
-            tx = (fromP.x + toP.x) / 2,
-            ty = (fromP.y + toP.y) / 2;
-          labelG.appendChild(
-            make("rect", {
-              x: -Math.max(26, nfmt(+amount.toFixed(2)).length * 5),
-              y: -13,
-              width: Math.max(52, nfmt(+amount.toFixed(2)).length * 10),
-              height: 24,
-              rx: 11,
-              fill: "#fffaf3",
-              stroke: bypass ? "#79b5a3" : "#e4b395",
-            }),
-          );
-          labelG.appendChild(
-            make(
-              "text",
-              { x: 0, y: 3, "text-anchor": "middle", fill: bypass ? "#186552" : "#943b1a", "font-size": 15, "font-weight": 800 },
-              nfmt(+amount.toFixed(2)),
-            ),
-          );
-          labelG.setAttribute("transform", `translate(${tx},${ty})`);
-          labelG.addEventListener("click", open);
-          svg.appendChild(labelG);
-          linkParts[linkParts.length - 1].labelG = labelG;
-        }
-      }),
-    );
-  }
-  linkParts.forEach((part) => {
-    if (part.labelG) svg.appendChild(part.labelG);
-  });
-  function updateLinks() {
-    const placed = [];
-    for (const part of linkParts) {
-      const a = points[part.fromId],
-        b = points[part.toId];
-      const d = curve(a, b, part.lane);
-      part.g.querySelectorAll("path").forEach((el) => el.setAttribute("d", d));
-      if (!part.labelG) continue;
-      if (part.lane) {
-        part.labelG.setAttribute("transform", `translate(${(a.x + b.x) / 2},${part.lane})`);
-        continue;
-      }
-      const sx = a.x + 78,
-        ex = b.x - 78,
-        delta = Math.max(8, (ex - sx) * 0.42);
-      const width = Number(part.labelG.firstChild.getAttribute("width"));
-      // Anchor each label on its own Bézier curve, moving away from nearby labels.
-      for (const t of [0.5, 0.28, 0.72, 0.16, 0.84, 0.37, 0.63]) {
-        const u = 1 - t;
-        const x = u ** 3 * sx + 3 * u * u * t * (sx + delta) + 3 * u * t * t * (ex - delta) + t ** 3 * ex;
-        const y = (u ** 3 + 3 * u * u * t) * a.y + (3 * u * t * t + t ** 3) * b.y;
-        if (placed.some((p) => Math.abs(x - p.x) < (p.width + width) / 2 + 3 && Math.abs(y - p.y) < 28))
-          continue;
-        part.labelG.setAttribute("transform", `translate(${x},${y})`);
-        placed.push({ x, y, width });
-        break;
-      }
-    }
-  }
-  updateLinks();
-  const toSVG = (e) => {
-    let p = svg.createSVGPoint();
-    p.x = e.clientX;
-    p.y = e.clientY;
-    return p.matrixTransform(svg.getScreenCTM().inverse());
-  };
-  groups.forEach((group, gi) => {
-    svg.appendChild(
-      make(
-        "text",
-        { x: xs[gi], y: 27, "text-anchor": "middle", "font-size": 14, fill: "#75665c", "font-weight": 800 },
-        graphNodeTypes[kinds[gi]],
-      ),
-    );
-    group.forEach((item) => {
-      const p = points[item.id],
-        g = make("g", {
-          class: "graph-node",
-          "data-graph-node": item.id,
-          tabindex: 0,
-          role: "button",
-          "aria-label": `編輯${graphNodeTypes[kinds[gi]]}${item.name}`,
-          transform: `translate(${p.x},${p.y})`,
-        });
-      g.appendChild(
-        make("rect", {
-          x: -78,
-          y: -32,
-          width: 156,
-          height: 64,
-          rx: 12,
-          fill: gi === 0 ? "#e2f1eb" : gi === groups.length - 1 ? "#fff0de" : "#f1e9fd",
-          stroke: gi === 0 ? "#71a592" : gi === groups.length - 1 ? "#e0a36b" : "#af96cc",
-          "stroke-width": 2,
-        }),
-      );
-      const truncated =
-        item.name.length > 13 || (/[一-龥]/.test(item.name) && item.name.length > 8)
-          ? item.name.slice(0, 7) + "…"
-          : item.name;
-      g.appendChild(
-        make(
-          "text",
-          { x: 0, y: -6, "text-anchor": "middle", "font-size": 16, fill: "#382d25", "font-weight": 800 },
-          truncated,
-        ),
-      );
-      const sub =
-        kinds[gi] === "supplies"
-          ? `供應 ${nfmt(item.supply)}`
-          : kinds[gi] === "demands"
-            ? `需求 ${nfmt(item.demand)}`
-            : `容量 ${item.capacity === null ? "不限" : nfmt(item.capacity)}`;
-      g.appendChild(
-        make("text", { x: 0, y: 15, "text-anchor": "middle", "font-size": 14, fill: "#60554d" }, sub),
-      );
-      g.appendChild(make("title", {}, `點選編輯 ${item.name}；拖曳調整位置`));
-      g.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          selectGraphNode(kinds[gi], item.id);
-        }
-      });
-      let drag = null;
-      g.addEventListener("pointerdown", (e) => {
-        if (e.button !== 0) return;
-        const at = toSVG(e);
-        drag = {
-          id: e.pointerId,
-          x: at.x,
-          y: at.y,
-          originalX: points[item.id].x,
-          originalY: points[item.id].y,
-          moved: false,
-        };
-        g.setPointerCapture(e.pointerId);
-      });
-      g.addEventListener("pointermove", (e) => {
-        if (!drag || e.pointerId !== drag.id) return;
-        const at = toSVG(e),
-          dx = at.x - drag.x,
-          dy = at.y - drag.y;
-        if (Math.hypot(dx, dy) > 5) drag.moved = true;
-        if (!drag.moved) return;
-        points[item.id] = {
-          x: Math.max(xs[gi] - limit, Math.min(xs[gi] + limit, drag.originalX + dx)),
-          y: Math.max(70 + top, Math.min(height - 46, drag.originalY + dy)),
-        };
-        cache[item.id] = { ...points[item.id] };
-        g.setAttribute("transform", `translate(${points[item.id].x},${points[item.id].y})`);
-        updateLinks();
-      });
-      g.addEventListener("pointerup", (e) => {
-        if (!drag || e.pointerId !== drag.id) return;
-        const wasMoved = drag.moved;
-        drag = null;
-        if (g.hasPointerCapture(e.pointerId)) g.releasePointerCapture(e.pointerId);
-        if (!wasMoved) selectGraphNode(kinds[gi], item.id);
-      });
-      g.addEventListener("pointercancel", () => {
-        drag = null;
-      });
-      svg.appendChild(g);
-    });
-  });
-  return svg;
-}
-
 /* ===== v3: full re-solving scenario sensitivity and editable recommendations ===== */
 let analysisCache = null;
 let analysisCacheVersion = -1;
@@ -1056,12 +740,21 @@ function applyScenarioChange(change) {
 }
 
 function networkMarkup() {
-  return ` <div class="network">
+  return ` <div class="network-scroll"><div class="network">
  <div class="netbar"><h2>配送路線</h2>
- <div class="tools"><select id="graph-add" aria-label="新增節點或路線"><option value="">＋ 新增</option><option value="supplies">供應點</option>${data.mode !== "transport" ? '<option value="hubs">轉運點</option>' : ""}<option value="demands">需求點</option><option value="route">路線</option></select>
+ <div class="tools">
+ <div class="zoom-controls" role="group" aria-label="圖表縮放">
+ <button id="zoom-out" aria-label="縮小">−</button><button id="zoom-level" title="原始比例">100%</button><button id="zoom-in" aria-label="放大">＋</button>
+ <button id="fit-graph" title="顯示完整路線圖">全圖</button></div>
+ <button id="used-only" aria-pressed="false" title="切換是否顯示未使用的路線">只看運送中</button>
+ <select id="graph-add" aria-label="新增節點或路線"><option value="">＋ 新增</option><option value="supplies">供應點</option>${data.mode !== "transport" ? '<option value="hubs">轉運點</option>' : ""}<option value="demands">需求點</option><option value="route">路線</option></select>
  <button data-graph-undo ${graphHistory.length ? "" : "disabled"}>↶ 復原</button><button id="layout">重排</button></div></div>
- <div class="graph-workspace"><div id="graph-container"></div><aside id="graph-inspector" hidden></aside></div>
- <div class="legend"><span>點選節點或路線編輯，拖曳節點調整位置</span><span><span class="mixed-key"><i class="direct-key"></i> 直送　<i></i> 轉運　</span><span class="single-key"><i></i> 運送量　</span><i class="muted"></i> 未使用</span></div></div>
+ <div class="graph-workspace"><div class="canvas-pane">
+ <div id="graph-container" tabindex="0" aria-label="配送畫布，拖曳空白處可平移，Ctrl 加滾輪可縮放"></div>
+ <button id="resize-graph" aria-label="拖曳調整畫布大小，方向鍵微調，雙擊恢復自動大小" title="拖曳調整大小，雙擊恢復自動大小">
+ <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 15L15 3M9 15L15 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+ </div><aside id="graph-inspector" hidden></aside></div>
+ <div class="legend"><span id="canvas-hint">點選編輯，拖曳方塊或連線調整位置，拉右下角改大小</span><span><span class="mixed-key"><i class="direct-key"></i> 直送　<i></i> 轉運　</span><span class="single-key"><i></i> 運送量　</span><i class="muted"></i> 未使用</span></div></div></div>
 `;
 }
 function renderResult(r) {
@@ -1099,7 +792,7 @@ function renderResult(r) {
  ${r.hubs.length ? `<div class="panel"><h3>轉運站流量守恆檢查</h3><div class="table-wrap"><table class="data-table"><thead><tr><th>轉運站</th><th>流入量</th><th>流出量</th><th>檢查</th></tr></thead><tbody>${r.hubs.map((g) => `<tr><th>${h(g.name)}</th><td>${nfmt(g.inflow)}</td><td>${nfmt(g.outflow)}</td><td style="color:#087e73;font-weight:800">${Math.abs(g.inflow - g.outflow) < 1e-6 ? "✓ 通過" : "請檢查"}</td></tr>`).join("")}</tbody></table></div></div>` : ""}</details>
  <details id="analysis"><summary>敏感度分析與調整建議</summary>${sensitivityPanelMarkup()}</details>`;
   $$("#result-container details").forEach((d) => (d.open = opened.has(d.id)));
-  $("#graph-container").appendChild(resultNetwork(r));
+  diagram.draw(r);
   bindMix(r);
   renderInspector();
   markGraphSelection();
@@ -1292,13 +985,6 @@ document.addEventListener("click", (e) => {
     renderInspector();
     markGraphSelection();
   }
-  if (btn.id === "layout") {
-    graphPositions[data.mode] = {};
-    $("#graph-container").replaceChildren(
-      resultNetwork(graphHasPendingChanges ? { matrices: {} } : lastResult),
-    );
-    markGraphSelection();
-  }
   for (const [key, field] of Object.entries({
     mode: "mode",
     policy: "supply_policy",
@@ -1339,12 +1025,3 @@ function startRoute() {
   renderInspector();
   markGraphSelection();
 }
-
-matchMedia("(max-width: 800px)").addEventListener("change", () => {
-  if (!$("#graph-container")) return;
-  graphPositions[data.mode] = {};
-  $("#graph-container").replaceChildren(
-    resultNetwork(graphHasPendingChanges ? { matrices: {} } : lastResult),
-  );
-  markGraphSelection();
-});

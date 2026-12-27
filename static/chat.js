@@ -236,6 +236,11 @@ async function requestAI(action) {
       return;
     }
     if (action === "calculate" && reply.problem && reply.result) {
+      // A new problem can reuse the same generated ids. Match the station names as well.
+      const stations = (p) => ["supplies", "hubs", "demands"].map((key) =>
+        p?.[key]?.map((n) => [n.id, n.name]),
+      );
+      if (JSON.stringify(stations(t.problem)) !== JSON.stringify(stations(reply.problem))) t.layouts = {};
       t.problem = reply.problem;
       t.problemThread = reply.thread_id;
       t.example = "";

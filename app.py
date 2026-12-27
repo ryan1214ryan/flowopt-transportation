@@ -18,7 +18,7 @@ app.config["MAX_CONTENT_LENGTH"] = 128 * 1024
 # atomically so a missing or stale plans.js cannot leave the graph half loaded.
 def build_frontend():
     root = Path(app.static_folder)
-    parts = [(root / name).read_bytes() for name in ("app.js", "plans.js", "chat.js")]
+    parts = [(root / name).read_bytes() for name in ("app.js", "plans.js", "network.js", "chat.js")]
     return b"(() => {\n" + b"\n;\n".join(parts) + b"\n})();\n"
 
 

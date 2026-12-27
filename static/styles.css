@@ -414,8 +414,6 @@ details,
 .network-graph {
   display: block;
   width: 100%;
-  min-width: 730px;
-  max-width: 1200px;
   margin: auto;
 }
 .graph-node,
@@ -747,9 +745,6 @@ th {
   .netbar select {
     padding: 5px 7px;
   }
-  .network-graph {
-    min-width: 610px;
-  }
   .paper,
   .equation,
   .step {
@@ -769,9 +764,6 @@ th {
     margin: 0;
     padding: 0;
   }
-  .network-graph {
-    min-width: 0;
-  }
   .table-wrap,
   .paper,
   .step,
@@ -785,11 +777,7 @@ th {
   }
 }
 @media (max-width: 800px) {
-  .network-graph {
-    min-width: 0;
-  }
-  .graph-node text:last-of-type,
-  .graph-workspace svg > text {
+  .graph-node text:last-of-type {
     font-size: 18px;
   }
   .network-quantity-label text {
@@ -816,9 +804,6 @@ th {
   }
   .results-kpis {
     padding: 10px 0;
-  }
-  .network-graph {
-    max-width: 970px;
   }
   .legend,
   .netbar {
@@ -918,4 +903,109 @@ th {
   #graph-live-status {
     font-size: 12px;
   }
+}
+
+/* The viewport can be resized independently of the business data. */
+.network-scroll {
+  overflow: auto;
+  max-width: 100%;
+  margin-bottom: 14px;
+}
+.network-scroll .network { margin: 0; container-type: inline-size; }
+.network .netbar { gap: 8px; padding: 11px 16px; }
+.network .netbar .tools { gap: 6px; }
+.network .zoom-controls {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--edge);
+  background: white;
+  border-radius: 9px;
+  overflow: hidden;
+}
+.network .zoom-controls button {
+  border: 0;
+  padding: 4px 9px;
+  border-radius: 0;
+  line-height: 24px;
+}
+.network .zoom-controls button:focus-visible { outline-offset: -3px; }
+#zoom-in, #zoom-out { font-size: 18px; }
+#zoom-level { width: 57px; color: #685749; }
+#fit-graph { border-left: 1px solid var(--edge); }
+#used-only[aria-pressed="true"] {
+  color: var(--teal);
+  border-color: #93c6b3;
+  background: #e8f6ef;
+}
+.graph-workspace { align-items: flex-start; }
+.canvas-pane {
+  position: relative;
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: 0;
+  width: 100%;
+  min-height: 220px;
+}
+#graph-container {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+#graph-container:focus-visible { outline-offset: -3px; }
+#graph-container .network-graph {
+  min-width: 0;
+  max-width: none;
+  user-select: none;
+  touch-action: none;
+  cursor: grab;
+}
+.graph-node, .network-edge-hit, .network-quantity-label { cursor: grab; }
+.network-graph.dragging, .network-graph.dragging * { cursor: grabbing; }
+.bend-handle { cursor: move; }
+.bend-handle:hover, .bend-handle:focus { fill: #e9d2f9; }
+.graph-link.pointed .network-edge-visible { stroke: #763b99; }
+.graph-node.endpoint rect { stroke: #763b99; stroke-width: 3px; }
+.network-graph:has(.pointed) .graph-link:not(.pointed) { opacity: 0.47; }
+@container (max-width: 720px) {
+  .graph-workspace { flex-direction: column; }
+  .graph-workspace .canvas-pane { flex: none; }
+  #graph-inspector { width: 100%; flex: none; border: 0; border-top: 1px solid var(--edge); }
+}
+#graph-inspector { align-self: stretch; }
+#graph-inspector button[data-auto-route] { margin: 4px 0 8px; font-size: 13px; }
+#resize-graph {
+  position: absolute;
+  bottom: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  border-radius: 8px 3px;
+  color: #94694d;
+  background: #fffaf3;
+  touch-action: none;
+  cursor: nwse-resize;
+}
+#resize-graph:hover { color: var(--warm); border-color: var(--warm); }
+#canvas-hint { overflow-wrap: anywhere; }
+@media (max-width: 1250px) {
+  .graph-workspace:has(#graph-inspector:not([hidden])) .canvas-pane { flex: none; }
+  #graph-inspector { width: 100%; border-left: none; border-top: 1px solid var(--edge); }
+}
+@media (max-width: 680px) {
+  .network .netbar { padding: 9px 10px; }
+  .network .netbar .tools { gap: 5px; }
+  .network .zoom-controls button { padding: 3px 8px; }
+  .network .legend { font-size: 12px; }
+}
+@media print {
+  .network-scroll, .network-scroll .network, .canvas-pane, #graph-container {
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible;
+  }
+  #graph-container .network-graph { width: 100% !important; height: auto !important; }
+  .bend-handle { display: none; }
 }

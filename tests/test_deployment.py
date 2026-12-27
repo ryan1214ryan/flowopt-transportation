@@ -33,6 +33,7 @@ class DeploymentTests(unittest.TestCase):
         self.assertTrue(bundle.cache_control.no_cache)
         self.assertIn(b'function renderResult(', bundle.data)
         self.assertIn(b'function planComparison(', bundle.data)
+        self.assertIn(b'const diagram =', bundle.data)
         self.assertLess(bundle.data.index(b'const planNames ='), bundle.data.index(b'showChat(readThreads()'))
         cached = self.client.get(scripts[0], headers={'If-None-Match': bundle.headers['ETag']})
         self.assertEqual(cached.status_code, 304)
