@@ -25,6 +25,17 @@ def get_examples():
                           "hub_demand": [[23, 15, 29], [20, 17, 24]]},
             },
         },
+        "mixed": {
+            "title": "直送與轉運分流（嘉義限量）",
+            "description": "台中出貨 50 箱，嘉義最多轉運 20 箱，其餘直送高雄。",
+            "problem": {
+                "mode": "mixed", "strategy": "cost", "supply_policy": "all",
+                "supplies": [{"id": "s1", "name": "台中倉", "supply": 50}],
+                "hubs": [{"id": "h1", "name": "嘉義站", "capacity": 20}],
+                "demands": [{"id": "d1", "name": "高雄店", "demand": 50, "priority": "medium"}],
+                "costs": {"direct": [[8]], "source_hub": [[2]], "hub_demand": [[3]]},
+            },
+        },
         "balanced": {
             "title": "一般運輸（供需平衡）",
             "description": "3 個工廠供應 100，3 個商店需求 100；展示一般運輸最低成本。",

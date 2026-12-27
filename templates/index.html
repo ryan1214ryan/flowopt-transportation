@@ -38,7 +38,7 @@
         <button data-jump="balance">流量驗算</button>
       </nav>
       <div class="rail-bottom">
-        <button id="print" hidden onclick="window.print()">列印 / 儲存 PDF</button><small>FlowOpt　·　v5.0</small>
+        <button id="print" hidden onclick="window.print()">列印 / 儲存 PDF</button><small>FlowOpt　·　v5.1.1</small>
       </div>
     </aside>
     <main id="chat-screen">
@@ -120,6 +120,27 @@
           <button id="settings">調整條件</button><button id="costs">運費矩陣</button>
           <span id="graph-live-status" role="status">載入中…</span>
         </div>
+        <div class="graph-options">
+          <div role="group" aria-labelledby="routing-label">
+            <span id="routing-label">配送方式</span>
+            <div class="option-buttons">
+              <button data-mode="transport">只直送</button>
+              <button data-mode="transshipment">必經轉運點</button>
+              <button data-mode="mixed" title="可分批直送或轉運，由求解器決定各路線的運量">兩者皆可</button>
+            </div>
+          </div>
+          <div role="group" aria-labelledby="supply-label">
+            <span id="supply-label">供應量限制</span>
+            <div class="option-buttons">
+              <button data-policy="up_to">可有剩餘</button>
+              <button data-policy="all">全部運出</button>
+            </div>
+          </div>
+        </div>
+        <div id="route-help" hidden>
+          <span role="status"></span>
+          <button id="route-prices">設定運費</button>
+        </div>
         <div id="graph-live-alert" class="notice hidden" role="alert"></div>
         <div id="goal-controls" hidden>
           <label
@@ -132,11 +153,6 @@
         <details id="setup">
           <summary>進階設定與節點資料</summary>
           <div class="form-grid">
-            <fieldset>
-              <legend>問題類型</legend>
-              <button data-mode="transport">一般運輸</button
-              ><button data-mode="transshipment">轉運模式</button>
-            </fieldset>
             <fieldset>
               <legend>供應量限制</legend>
               <button data-policy="up_to">可有剩餘</button><button data-policy="all">全部運出</button>
