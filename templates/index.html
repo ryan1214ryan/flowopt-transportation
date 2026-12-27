@@ -5,10 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>FlowOpt · 運輸最佳化</title>
     <link rel="stylesheet" href="/static/styles.css" />
+    <link rel="stylesheet" href="/static/chat.css" />
+    <script type="application/json" id="initial-data">{{ {"samples":samples, "examples":examples}|tojson }}</script>
     <script defer src="/static/app.js"></script>
     <script defer src="/static/plans.js"></script>
+    <script defer src="/static/chat.js"></script>
   </head>
-  <body>
+  <body class="chat-mode">
     <aside class="rail">
       <div class="brand">
         <svg viewBox="0 0 40 40" aria-hidden="true">
@@ -21,7 +24,13 @@
           </g></svg
         >FlowOpt
       </div>
-      <nav aria-label="運輸分析">
+      <div class="chat-nav">
+        <button class="new-thread" data-new>＋　新增對話</button>
+        <small>最近的對話</small>
+        <div id="threads"></div>
+      </div>
+      <nav id="graph-nav" hidden aria-label="運輸分析">
+        <button data-chat>← 返回對話</button>
         <small>本題</small>
         <button data-jump="transport" aria-current="page">配送網路</button>
         <button data-jump="compare">比較配送方案</button>
@@ -32,17 +41,68 @@
         <button data-jump="balance">流量驗算</button>
       </nav>
       <div class="rail-bottom">
-        <button onclick="window.print()">列印 / 儲存 PDF</button><small>FlowOpt　·　v4.1</small>
+        <button id="print" hidden onclick="window.print()">列印 / 儲存 PDF</button><small>FlowOpt　·　v5.0</small>
       </div>
     </aside>
-    <main>
+    <main id="chat-screen">
       <header>
-        <h1 id="title">運輸最佳化</h1>
+        <div class="chat-heading">
+          <button class="mobile-only" id="history-toggle" aria-label="開啟對話紀錄">☰</button>
+          <h1 id="thread-title">新對話</h1>
+        </div>
         <div class="tools">
-          <label class="switch"><input type="checkbox" id="auto" checked />自動計算</label
+          <button class="mobile-only" data-new aria-label="新增對話">＋</button>
+          <button data-graph>運輸圖表 ↗</button>
+        </div>
+      </header>
+      <div id="storage-alert" role="alert" hidden></div>
+      <div id="transcript">
+        <div id="welcome">
+          <svg viewBox="0 0 210 78" aria-hidden="true">
+            <g fill="none" stroke="#bd502a" stroke-width="2.6">
+              <path d="M25 20C65 20 68 39 105 39S148 20 185 20"/>
+              <path d="M25 58C65 58 68 39 105 39S148 58 185 58"/>
+            </g>
+            <g fill="#deefe9" stroke="#609685" stroke-width="2"><circle cx="25" cy="20" r="10"/><circle cx="25" cy="58" r="10"/></g>
+            <rect x="91" y="25" width="28" height="28" rx="9" fill="#bd502a"/>
+            <path d="M98 39H112M107 34L112 39L107 44" fill="none" stroke="white" stroke-width="2"/>
+            <g fill="#ffe3be" stroke="#db9251" stroke-width="2"><circle cx="185" cy="20" r="10"/><circle cx="185" cy="58" r="10"/></g>
+          </svg>
+          <h2>今天要怎麼配送？</h2>
+          <p>貼上運輸題目，或分次告訴我供應量、需求量和運費。</p>
+          <div class="sample-list">
+            <button data-sample="balanced"><b>一般運輸</b><span>找出最低運費</span></button>
+            <button data-sample="priority"><b>供給不足</b><span>優先配送到醫療站</span></button>
+            <button data-sample="walsh"><b>水果轉運</b><span>透過加工廠配送</span></button>
+          </div>
+        </div>
+        <div id="messages" role="log" aria-label="本次對話" aria-live="polite"></div>
+      </div>
+      <div class="composer-area">
+        <div id="request-state" role="status"></div>
+        <div class="composer">
+          <textarea id="prompt" rows="2" maxlength="6000" aria-label="輸入運輸需求" placeholder="例如，台北倉有 50 箱，台中倉有 30 箱…"></textarea>
+          <div class="compose-actions">
+            <span class="ai-state">{% if ai_ready %}Gemini{% else %}範例模式{% endif %}</span>
+            <button id="send" title="Enter 送出，Shift + Enter 換行">送出 ↑</button>
+            <button class="primary" id="calculate" title="包含尚未送出的輸入">計算並看圖 →</button>
+          </div>
+        </div>
+        <small class="privacy">{% if ai_ready %}對話存於此瀏覽器。送出時會將本串相關訊息與題目交給 Gemini，請勿輸入機密。{% else %}尚未設定 Gemini 金鑰。可點上方範例後按「計算並看圖」，或直接編輯圖表。{% endif %}</small>
+      </div>
+    </main>
+    <main id="graph-screen" hidden>
+      <header>
+        <div class="chat-heading">
+          <button data-chat>← 對話</button>
+          <h1 id="title">運輸圖表</h1>
+        </div>
+        <div class="tools">
+          <button id="recommend">策略推薦 ↗</button><label class="switch"><input type="checkbox" id="auto" checked />自動計算</label
           ><button class="primary" id="compute">重新計算</button>
         </div>
       </header>
+      <div id="graph-context"></div>
       <section id="transport">
         <div class="notice hidden" id="notice" role="alert">
           <span id="notice-text"></span><button id="dismiss-notice">×</button>
@@ -98,5 +158,6 @@
         </details>
       </section>
     </main>
+    <button id="drawer-shade" aria-label="關閉對話紀錄" hidden></button>
   </body>
 </html>

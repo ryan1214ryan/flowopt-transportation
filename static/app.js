@@ -59,6 +59,13 @@ function renderExamples() {
 }
 function loadExample(key) {
   if (!examples[key]) return;
+  mountGraph(examples[key].problem, key);
+  saveGraphEdit();
+  graphOwner.example = key;
+  graphOwner.boundary = graphOwner.messages.length;
+  save(graphOwner);
+}
+function mountGraph(problem, key = "", solved = null) {
   for (const k of Object.keys(graphDisabledCostCache)) delete graphDisabledCostCache[k];
   graphHasPendingChanges = false;
   graphSelection = null;
@@ -68,7 +75,15 @@ function loadExample(key) {
   graphPositions.transport = {};
   graphPositions.transshipment = {};
   selectedExample = key;
-  data = deepcopy(examples[key].problem);
+  data = deepcopy(problem);
+  idCounter = Math.max(
+    100,
+    ...[...data.supplies, ...data.hubs, ...data.demands].map((n) => Number(n.id.slice(1)) || 0),
+  );
+  graphDraft = { stage: graphStages()[0], i: 0, j: 0, cost: 0 };
+  analysisPercent = 10;
+  $("#setup").open = false;
+  $("#prices").open = false;
   sensitivityInvalidated();
   clearNotice();
   renderExamples();
@@ -78,7 +93,12 @@ function loadExample(key) {
   lastResult = null;
   graphHasPendingChanges = true;
   $("#result-container").innerHTML = "";
-  if (auto() || !window.started) solveGraphNow();
+  if (solved) {
+    graphHasPendingChanges = false;
+    lastResult = solved;
+    renderResult(solved);
+    graphSetStatus("已求得最佳解", "ready");
+  } else if (auto() || !window.started) solveGraphNow();
   else {
     $("#result-container").innerHTML = networkMarkup();
     $("#graph-container").appendChild(resultNetwork({ matrices: {} }));
@@ -265,6 +285,7 @@ function refreshGraphInputs() {
   renderSettings();
 }
 function graphMutated(keepEditor = "") {
+  saveGraphEdit();
   sensitivityInvalidated();
   graphHasPendingChanges = true;
   const undo = $("[data-graph-undo]");
@@ -1240,17 +1261,6 @@ for (const [btn, id] of [
     el.scrollIntoView({ block: "start" });
   };
 }
-async function bootstrap() {
-  try {
-    const response = await fetch("/api/examples");
-    if (!response.ok) throw new Error("範例讀取失敗");
-    examples = await response.json();
-    loadExample("walsh");
-  } catch (e) {
-    notice("讀取範例資料失敗，請重新整理頁面並確認後端伺服器正在執行。");
-  }
-}
-
 function startRoute() {
   const first = graphStages()[0];
   graphDraft = {

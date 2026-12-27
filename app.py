@@ -1,5 +1,7 @@
 """FlowOpt Flask application, usable locally or via a production WSGI server."""
+
 from flask import Flask, jsonify, render_template, request
+from assistant_service import AIError, SAMPLES, configured, respond
 from examples import get_examples
 from solver import ModelError, generate_model, solve_problem
 from sensitivity import analyze_problem, preview_problem
@@ -17,7 +19,23 @@ def health():
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    return render_template(
+        "index.html", ai_ready=configured(), samples=SAMPLES, examples=get_examples()
+    )
+
+
+@app.post("/api/assistant")
+def assistant():
+    payload = request.get_json(silent=True)
+    try:
+        reply = respond(payload)
+        return jsonify(ok=True, thread_id=payload["thread_id"], **reply)
+    except ModelError as exc:
+        return jsonify(ok=False, error=str(exc)), 400
+    except AIError as exc:
+        return jsonify(ok=False, error=str(exc)), exc.status
+    except Exception:
+        return jsonify(ok=False, error="對話處理失敗，請確認題目後重試。"), 500
 
 
 @app.get("/api/examples")
@@ -28,7 +46,9 @@ def examples():
 @app.post("/api/model")
 def model():
     try:
-        return jsonify({"ok": True, "model": generate_model(request.get_json(silent=True))})
+        return jsonify(
+            {"ok": True, "model": generate_model(request.get_json(silent=True))}
+        )
     except ModelError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
 
@@ -36,34 +56,48 @@ def model():
 @app.post("/api/solve")
 def solve():
     try:
-        return jsonify({"ok": True, "result": solve_problem(request.get_json(silent=True))})
+        return jsonify(
+            {"ok": True, "result": solve_problem(request.get_json(silent=True))}
+        )
     except ModelError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
     except Exception:
         app.logger.exception("Unexpected optimization failure")
-        return jsonify({"ok": False, "error": "伺服器求解時發生非預期錯誤，請確認資料並重試。"}), 500
+        return (
+            jsonify(
+                {"ok": False, "error": "伺服器求解時發生非預期錯誤，請確認資料並重試。"}
+            ),
+            500,
+        )
 
 
-@app.post('/api/analyze')
+@app.post("/api/analyze")
 def analyze():
     try:
-        return jsonify({'ok': True, 'analysis': analyze_problem(request.get_json(silent=True))})
+        return jsonify(
+            {"ok": True, "analysis": analyze_problem(request.get_json(silent=True))}
+        )
     except ModelError as exc:
-        return jsonify({'ok': False, 'error': str(exc)}), 400
+        return jsonify({"ok": False, "error": str(exc)}), 400
     except Exception:
-        app.logger.exception('Unexpected sensitivity analysis failure')
-        return jsonify({'ok': False, 'error': '敏感度分析發生錯誤，請檢查模型與參數。'}), 500
+        app.logger.exception("Unexpected sensitivity analysis failure")
+        return (
+            jsonify({"ok": False, "error": "敏感度分析發生錯誤，請檢查模型與參數。"}),
+            500,
+        )
 
 
-@app.post('/api/scenario')
+@app.post("/api/scenario")
 def scenario():
     try:
-        return jsonify({'ok': True, 'preview': preview_problem(request.get_json(silent=True))})
+        return jsonify(
+            {"ok": True, "preview": preview_problem(request.get_json(silent=True))}
+        )
     except ModelError as exc:
-        return jsonify({'ok': False, 'error': str(exc)}), 400
+        return jsonify({"ok": False, "error": str(exc)}), 400
     except Exception:
-        app.logger.exception('Unexpected scenario preview failure')
-        return jsonify({'ok': False, 'error': '情境試算發生錯誤。'}), 500
+        app.logger.exception("Unexpected scenario preview failure")
+        return jsonify({"ok": False, "error": "情境試算發生錯誤。"}), 500
 
 
 @app.errorhandler(413)

@@ -235,4 +235,3 @@ $("#auto").onchange = () => {
     if (graphHasPendingChanges) graphSetStatus("已修改，請重新計算", "pending");
   }
 };
-bootstrap();

@@ -1,6 +1,35 @@
-# FlowOpt v4.1｜運輸最佳化
+# FlowOpt v5.0｜運輸最佳化與 Gemini 對話
 
-開啟網站就能看到 Walsh 的配送圖。點節點修改供需，點線或運量修改單位運費。拖曳節點只移動圖形。使用「＋ 新增」加入節點後，再新增路線。關閉「自動計算」即可一次修改多項條件，完成後按「重新計算」。
+## 開始使用
+
+1. 首頁預設是對話。可以貼上整題，或按「送出」分次補充供需、轉運點、運費及優先順序。Enter 送出，Shift + Enter 換行。
+2. 按「計算並看圖」會一併送出輸入框中的草稿。Gemini 整理單一對話的資料，Flask 檢查路線與數字，SciPy HiGHS 求解。成功後切換到可編輯的圖表。若沒有足夠資料或無可行解，請在原對話補充。
+3. 也能直接按「運輸圖表」。沒有題目時先預覽 Walsh，單純預覽不會把範例當成你的題目。修改圖表、指定範例或索取推薦後即連結至該對話。
+4. 按「策略推薦」會回到原對話，依最新圖表重算三種方案。收到回覆後可一鍵套用建議。推薦文字由模型解釋，數字請以求解器與圖表為準。
+5. 不同題目可按「新增對話」。左側可切換或刪除對話，手機請開啟左上角選單。每次切換只顯示一個畫面。
+
+## 在 Render 啟用 Gemini
+
+不必建立第二個服務。使用原本的 Web Service，確認部署分支為 `flowopt-v4-classroom` 或包含本次程式碼的版本。
+
+1. 到 [Google AI Studio](https://aistudio.google.com/apikey) 取得 API 金鑰，先確認所選專案的使用額度和計費設定。
+2. 到 [Render Dashboard](https://dashboard.render.com/) 選擇現有服務，按 **Environment → Add variable**。如有 **Edit**，先按它。
+3. 名稱填 `GEMINI_API_KEY`，值貼上金鑰。選擇儲存並重新部署。金鑰只在伺服器端使用，請勿提交至 GitHub、貼在對話中或寫入網頁。
+4. 網頁重新整理後，輸入框左下會由「範例模式」變為「Gemini」，只代表已載入設定。請使用自訂題目測試，例如「甲倉供應 10，乙店需要 8，每件運費 3」，按計算後預期運費 24、配送 8、缺口 0。內建的三個原始範例直接由求解器處理，無法驗證金鑰。
+
+| 環境變數 | 用途 |
+|---|---|
+| `GEMINI_API_KEY` | 使用自訂自然語言題目時需要。未設定時可直接計算三個內建範例、手動編圖和取得求解器的策略比較。 |
+| `GEMINI_MODEL` | 選填，預設 `gemini-3.1-flash-lite`。替換時須支援 generateContent 與 JSON Schema。 |
+| `FLOWOPT_AI_DAILY_LIMIT` | 每個伺服器程序最近 24 小時最多呼叫次數，預設 100。另有每分鐘 12 次限制。重啟會重置，這些限制不能保證費用上限。 |
+
+公開服務的訪客會共用站方的 Gemini 額度。建議使用獨立專案並確認供應商端的配額與費用。本站沒有登入機制。對話紀錄、輸入草稿與題目保存在同一瀏覽器的 localStorage，沒有跨裝置同步，共用電腦請用完後刪除對話。重新整理會清除復原步驟及暫時拖曳位置。
+
+每個對話有獨立編號。前端只提交單一對話的快照，後端逐筆檢查訊息編號，不維護全站共用聊天歷史。AI 請求會包含該串上次計算前最近 10 則上下文、現有題目與後續訊息。請勿輸入機密。按計算時，後端重新驗證模型與數值，仍請核對 Gemini 對題目的解讀。請求上限 128 KiB，前端每次最多提交 300 則相關訊息。不同對話的結果可先後到達，等待期間改過圖表時會捨棄過時回覆。
+
+## 編輯運輸圖
+
+點節點修改供需，點線或運量修改單位運費。拖曳節點只移動圖形。使用「＋ 新增」加入節點後，再新增路線。關閉「自動計算」即可一次修改多項條件，完成後按「重新計算」。
 
 ## 比較同一題的三種配送方案
 
@@ -24,7 +53,7 @@ Walsh 範例的總配送量為 260，總缺口為 30。總缺口優先的運費�
 
 - 展開「試算折衷配送量」並拖曳滑桿。運量 x = (1 − t)xᴬ + txᴮ，其中 0 ≤ t ≤ 1。兩種方案符合相同的線性限制，混合後仍可行，但不一定最優。未達量會依混合後的實收量重新計算。
 - 展開「流量驗算」查看 Ax。矩陣 A 每欄對應一條啟用路線，起點為 −1，終點為 +1。Ax 是各站淨流入量，轉運站應為 0。單位運費向量 c 和運量向量 x 的內積 cᵀx 是總運費。
-- 敏感度分析會依目前的策略、滿足率目標及預算重算各個情境。重新整理網頁會清除編輯內容。
+- 敏感度分析會依目前的策略、滿足率目標及預算重算各個情境。修改節點後請重新產生敏感度分析。
 
 ## 本機快速啟動
 
@@ -32,6 +61,8 @@ Walsh 範例的總配送量為 260，總缺口為 30。總缺口優先的運費�
 
 ```powershell
 python -m pip install -r requirements.txt
+# 選用，私密輸入金鑰後只傳給目前 PowerShell 工作階段的子程序
+$env:GEMINI_API_KEY = [System.Net.NetworkCredential]::new("", (Read-Host "Gemini API Key" -AsSecureString)).Password
 python app.py
 ```
 
@@ -49,7 +80,7 @@ python app.py
 4. **先解壓 ZIP**，將 `app.py`、`solver.py`、`sensitivity.py`、`requirements.txt`、`render.yaml`、`templates/`、`static/` 等**整個專案的內容**上傳到儲存庫**根目錄**。不要只上傳 ZIP，不要多包一層資料夾。
 5. 按 **Commit changes**。GitHub 應能在首頁直接看到 `app.py` 和 `render.yaml`。
 
-> 用 Git 指令也可以：在這個資料夾執行 `git init`、`git add .`、`git commit -m "Deploy FlowOpt v4.1"`，再依 GitHub 建立儲存庫後提供的指令推送。`.gitignore` 會阻擋 `.venv`、暫存檔與日誌。
+> 用 Git 指令也可以：在這個資料夾執行 `git init`、`git add .`、`git commit -m "Deploy FlowOpt v5.0"`，再依 GitHub 建立儲存庫後提供的指令推送。`.gitignore` 會阻擋 `.venv`、暫存檔與日誌。
 
 ### 步驟 2：部署至 Render（手動建立服務）
 
@@ -64,7 +95,7 @@ python app.py
 | Branch | `main` |
 | Root Directory | 留空（專案放在根目錄） |
 | Build Command | `pip install -r requirements.txt` |
-| Start Command | `gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 1 --timeout 120` |
+| Start Command | `gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 2 --timeout 120` |
 | Instance Type | **Free（US$0）**，不要選 Starter |
 | Health Check Path（如有） | `/health` |
 
@@ -95,7 +126,7 @@ cmd /k start_windows.bat
 - **Web Service 是公開的**：只上傳非機密資料，勿在程式碼中加入密碼、API key 或私人資料；本專案不需要帳號或資料庫。
 - **免費服務會休眠**：閒置後第一次請求較慢，課堂展示前請先進入網站。Render 免費額度及服務政策可能變動。
 - **記憶體只有 512 MB**：已限制 Gunicorn 單工作程序與 BLAS 執行緒，但大型題目、密集敏感度分析或多人同時求解仍可能超過免費服務效能。前端和後端已有節點數限制。
-- **目前沒有儲存功能**：重新整理頁面後不保證保留模型；資料不會寫入持久資料庫。
+- **本機紀錄**　清除網站資料或更換瀏覽器後無法取回原對話。
 - **情境分析不是經典影子價格報告**：每次只改動單一數值，重新求出新問題的最優解；新增運量、容量等的外部成本未納入。
 - **不保證 Render 永久免費**：請在建立服務時再次確認 Instance Type = Free，不要因平台提示而選擇付費方案。
 
@@ -104,6 +135,8 @@ cmd /k start_windows.bat
 ```text
 .
 ├─ app.py                   Flask 網頁與 API（包含 /health）
+├─ assistant_service.py     Gemini 介面與運輸資料檢查
+├─ static/chat.js           多對話、畫面切換與非同步回覆管理
 ├─ solver.py                線性規劃及字典序優先求解
 ├─ sensitivity.py           敏感度情境試算
 ├─ static/plans.js          配送方案比較、折衷試算與流量驗算
@@ -124,10 +157,12 @@ python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
 ```
 
+選用的瀏覽器測試使用模擬 Gemini 回覆，刻意讓 A 的計算晚於 B 返回。可在測試環境安裝 Playwright 和 Chromium 後執行 `python tests/browser_chat.py`。可選用 `CHROMIUM_BIN` 指定 Chromium 路徑。
+
 本機測試正式伺服器（macOS / Linux）：
 
 ```bash
-gunicorn app:app --bind 127.0.0.1:5000 --workers 1 --threads 1
+gunicorn app:app --bind 127.0.0.1:5000 --workers 1 --threads 2
 ```
 
 官方參考：
