@@ -34,6 +34,36 @@ def exercise(page, url):
           });
         }""")
 
+    def check_flow():
+        # Sample a fixed point in the SVG timeline to verify motion from start
+        # to finish even after changing the path, without timing-dependent sleeps.
+        assert page.evaluate("""() => {
+          const svg = document.querySelector(".network-graph");
+          const active = [...svg.querySelectorAll(".graph-link.active")];
+          if (!active.length || svg.querySelector(".inactive .flow-dot")) return false;
+          svg.pauseAnimations();
+          try {
+            return [1, 2, 6].every(t => {
+              svg.setCurrentTime(t);
+              return active.every(g => {
+                const path = g.querySelector(".network-edge-visible");
+                const dots = [...g.querySelectorAll(".flow-dot")];
+                return dots.length > 0 && dots.every(dot => {
+                  const motion = dot.querySelector("animateMotion");
+                  const time = t - parseFloat(motion.getAttribute("begin"));
+                  const progress = (time / motion.getSimpleDuration()) % 1;
+                  const expected = path.getPointAtLength(path.getTotalLength() * progress);
+                  const actual = path.getCTM().inverse().multiply(dot.getCTM());
+                  return getComputedStyle(dot).pointerEvents === "none" &&
+                    Math.hypot(expected.x - actual.e, expected.y - actual.f) < 2;
+                });
+              });
+            });
+          } finally {
+            svg.unpauseAnimations();
+          }
+        }""")
+
     def drag(target, dx, dy):
         target.scroll_into_view_if_needed()
         rect = target.bounding_box()
@@ -50,15 +80,25 @@ def exercise(page, url):
     expect(loc(".network-graph")).to_be_visible()
     page.select_option("#example", "mixed")
     expect(loc(".kpi.primary")).to_contain_text("340")
+    dot = loc(".flow-dot").first
+    expect(dot).to_be_visible()
+    page.emulate_media(reduced_motion="reduce")
+    expect(dot).to_be_hidden()
+    page.emulate_media(media="print", reduced_motion="no-preference")
+    expect(dot).to_be_hidden()
+    page.emulate_media(media="screen")
+    expect(dot).to_be_visible()
     count = len(solves)
     node = loc('[data-graph-node="s1"]')
     path = loc('[data-graph-edge="direct:0:0"] .network-edge-visible')
     original = node.get_attribute("transform")
     check_endpoints()
+    check_flow()
     x = node.bounding_box()["x"]
     drag(node, 510, 108)
     assert node.bounding_box()["x"] - x > 450
     check_endpoints()
+    check_flow()
     click("[data-graph-undo]")
     expect(node).to_have_attribute("transform", original)
     original_path = path.get_attribute("d")
@@ -68,11 +108,13 @@ def exercise(page, url):
     drag(loc(".bend-handle"), -55, 50)
     custom = path.get_attribute("d")
     check_endpoints()
+    check_flow()
     loc(".bend-handle").dblclick()
     expect(loc(".bend-handle")).to_have_count(0)
     click("[data-graph-undo]")
     expect(path).to_have_attribute("d", custom)
     click("#zoom-in")
+    check_flow()
     z = loc("#zoom-level").inner_text()
     click("#zoom-out")
     assert float(z.rstrip("%")) > float(loc("#zoom-level").inner_text().rstrip("%"))
@@ -101,6 +143,7 @@ def exercise(page, url):
     drag(node, 120, 275)
     assert frame.bounding_box()["height"] > height + 45
     check_endpoints()
+    check_flow()
     click("#layout")
     expect(node).to_have_attribute("transform", original)
     page.select_option("#example", "walsh")
@@ -110,6 +153,7 @@ def exercise(page, url):
     click("#used-only")
     assert loc(".graph-link.inactive").count() > 0
     check_endpoints()
+    check_flow()
     click("#graph-screen [data-chat]")
     click(".new-thread")
     click("#chat-screen header [data-graph]")
@@ -120,10 +164,12 @@ def exercise(page, url):
     expect(loc(".kpi.primary")).to_contain_text("340")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     check_endpoints()
+    check_flow()
     x = node.bounding_box()["x"]
     drag(node, 175, 67)
     assert node.bounding_box()["x"] - x > 145
     check_endpoints()
+    check_flow()
     assert not errors, errors
 
 

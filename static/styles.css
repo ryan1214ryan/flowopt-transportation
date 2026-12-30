@@ -434,6 +434,9 @@ details,
 .inactive .network-edge-visible {
   stroke-dasharray: 6 6;
 }
+@media print, (prefers-reduced-motion: reduce) {
+  .flow-dot { display: none; }
+}
 .graph-link:is(:hover, .selected-graph-item, :focus-within) .network-edge-visible {
   stroke: #763b99;
   stroke-width: 6;

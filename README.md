@@ -1,4 +1,4 @@
-# FlowOpt v5.2.1｜運輸最佳化與 Gemini 對話
+# FlowOpt v5.2.2｜運輸最佳化與 Gemini 對話
 
 ## 開始使用
 
@@ -47,6 +47,7 @@
 
 | 操作 | 方法 |
 |---|---|
+| 查看運輸方向 | 有運量的路線會顯示沿箭頭移動的小圓點。圓點只表示方向，實際運量請看線上的數字。列印或啟用系統的減少動態效果時會隱藏圓點。 |
 | 移動站點 | 按住方塊拖曳，可以跨欄或交換左右位置。線頭會跟著原本的站點移動。 |
 | 確認路線 | 滑鼠移到線條或運量上，兩端站點會亮起，圖下方會顯示起點、終點、單位運費和運量。 |
 | 調整走線 | 拖曳線條或運量標籤可加入轉折點。再次拖曳線段可加入更多點，拖曳圓點調整位置，雙擊圓點即可移除。 |
@@ -151,7 +152,7 @@ python app.py
 4. **先解壓 ZIP**，將 `app.py`、`solver.py`、`sensitivity.py`、`requirements.txt`、`render.yaml`、`templates/`、`static/` 等**整個專案的內容**上傳到儲存庫**根目錄**。不要只上傳 ZIP，不要多包一層資料夾。
 5. 按 **Commit changes**。GitHub 應能在首頁直接看到 `app.py` 和 `render.yaml`。
 
-> 用 Git 指令也可以：在這個資料夾執行 `git init`、`git add .`、`git commit -m "Deploy FlowOpt v5.2.1"`，再依 GitHub 建立儲存庫後提供的指令推送。`.gitignore` 會阻擋 `.venv`、暫存檔與日誌。
+> 用 Git 指令也可以：在這個資料夾執行 `git init`、`git add .`、`git commit -m "Deploy FlowOpt v5.2.2"`，再依 GitHub 建立儲存庫後提供的指令推送。`.gitignore` 會阻擋 `.venv`、暫存檔與日誌。
 
 ### 步驟 2：部署至 Render（手動建立服務）
 

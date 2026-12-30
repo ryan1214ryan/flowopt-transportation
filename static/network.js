@@ -12,6 +12,32 @@ const diagram = (() => {
     return el;
   }
 
+  // Follow the rendered path itself, including when a drag changes its geometry.
+  function addFlowDots(link, color, index) {
+    link.path.id = `flow-route-${index}`;
+    const phase = (index * 0.73) % 2.5;
+    for (const delay of [phase, phase + 2.5]) {
+      const dot = make("circle", {
+        class: "flow-dot",
+        r: 4.3,
+        fill: "#fffdf6",
+        stroke: color,
+        "stroke-width": 2.2,
+        "pointer-events": "none",
+        "aria-hidden": "true",
+      });
+      const motion = make("animateMotion", {
+        begin: `-${delay}s`,
+        dur: "5s",
+        repeatCount: "indefinite",
+        calcMode: "paced",
+      });
+      motion.append(make("mpath", { href: "#" + link.path.id }));
+      dot.append(motion);
+      link.g.append(dot);
+    }
+  }
+
   // Spread connections along the side facing the next waypoint. Ports always
   // belong to the original station even after the two stations switch sides.
   function ports(nodes, links) {
@@ -353,7 +379,7 @@ const diagram = (() => {
     links.sort((a, b) => Number(b.active) - Number(a.active));
     const max = Math.max(1, ...links.map((e) => e.amount));
     const activeCount = links.filter((e) => e.active).length;
-    for (const e of links) {
+    for (const [index, e] of links.entries()) {
       const color = e.bypass ? "direct" : "regular";
       e.g = make("g", {
         class: "graph-link " + (e.active ? "active" : "inactive"),
@@ -386,7 +412,9 @@ const diagram = (() => {
         });
         e.g.append(e.halo);
       }
-      e.g.append(e.path, e.hit, make("title", {}, e.text));
+      e.g.append(e.path);
+      if (e.active) addFlowDots(e, colors[color], index);
+      e.g.append(e.hit, make("title", {}, e.text));
       if (e.active) edges.append(e.g);
       else edges.prepend(e.g);
       if (e.active && activeCount <= 24) {
